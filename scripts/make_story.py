@@ -1,0 +1,424 @@
+import sys, math, subprocess, os
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+S = os.path.dirname(os.path.abspath(__file__))
+BG = sys.argv[1]
+OUT = sys.argv[2]
+PREVIEW = len(sys.argv) > 3 and sys.argv[3] == "preview"
+W, H, FPS, DUR = 1080, 1920, 24, 10.0
+F800 = f"{S}/fonts/mincho800.ttf"
+F700 = f"{S}/fonts/mincho700.ttf"
+FCIN = f"{S}/fonts/cinzel700.ttf"
+
+def font(p, s):
+    return ImageFont.truetype(p, s, layout_engine=ImageFont.Layout.RAQM)
+
+# ---------------------------------------------------------------- text helpers
+def text_mask(txt, f, spacing=0):
+    """Return L mask tightly fitting the rendered text (with letter spacing)."""
+    if spacing == 0:
+        l, t, r, b = f.getbbox(txt)
+        m = Image.new("L", (r - l + 4, b - t + 4), 0)
+        ImageDraw.Draw(m).text((2 - l, 2 - t), txt, font=f, fill=255)
+        return m
+    parts = [text_mask(c, f) for c in txt]
+    asc_l, asc_t, _, asc_b = f.getbbox("国")
+    widths = [f.getlength(c) for c in txt]
+    tw = int(sum(widths) + spacing * (len(txt) - 1)) + 8
+    hgt = asc_b - asc_t + 30
+    m = Image.new("L", (tw, hgt), 0)
+    d = ImageDraw.Draw(m)
+    x = 4
+    for c, w in zip(txt, widths):
+        d.text((x, 10 - asc_t), c, font=f, fill=255)
+        x += w + spacing
+    bb = m.getbbox()
+    return m.crop((max(bb[0] - 2, 0), max(bb[1] - 2, 0), bb[2] + 2, bb[3] + 2))
+
+def gold_fill(size, style="gold"):
+    w, h = size
+    y = np.linspace(0, 1, h)[:, None]
+    if style == "gold":
+        stops = [(0, (255, 252, 230)), (0.35, (250, 226, 150)), (0.52, (196, 142, 52)),
+                 (0.62, (240, 200, 110)), (1, (255, 240, 190))]
+    elif style == "white":
+        stops = [(0, (255, 255, 255)), (0.5, (255, 248, 232)), (1, (238, 222, 190))]
+    elif style == "yellow":
+        stops = [(0, (255, 250, 120)), (1, (255, 222, 40))]
+    else:
+        stops = [(0, (255, 236, 200)), (1, (226, 196, 140))]
+    arr = np.zeros((h, 1, 3))
+    for i in range(3):
+        xs = [s[0] for s in stops]; vs = [s[1][i] for s in stops]
+        arr[:, 0, i] = np.interp(y[:, 0], xs, vs)
+    arr = np.repeat(arr, w, axis=1)
+    return Image.fromarray(arr.astype(np.uint8), "RGB")
+
+def fancy_text(txt, f, style="gold", stroke=6, glow=18, spacing=0, shadow=True):
+    """Metallic text with dark outline, drop shadow and warm glow. Returns (RGBA, textmask)."""
+    m = text_mask(txt, f, spacing)
+    pad = glow * 2 + stroke + 10
+    W2, H2 = m.width + pad * 2, m.height + pad * 2
+    mm = Image.new("L", (W2, H2), 0); mm.paste(m, (pad, pad))
+    out = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    if glow:
+        g = mm.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(glow))
+        ga = np.asarray(g, dtype=np.float32) * 0.85
+        gl = Image.new("RGBA", (W2, H2), (255, 150, 40, 0)); gl.putalpha(Image.fromarray(ga.clip(0, 255).astype(np.uint8)))
+        out = Image.alpha_composite(out, gl)
+    if shadow:
+        sh = mm.filter(ImageFilter.MaxFilter(stroke * 2 + 1 if stroke else 3)).filter(ImageFilter.GaussianBlur(6))
+        sl = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+        sl.paste(Image.new("RGBA", (W2, H2), (20, 6, 0, 255)), (0, 0), sh)
+        sl = sl.transform(sl.size, Image.AFFINE, (1, 0, -4, 0, 1, -6))
+        out = Image.alpha_composite(out, sl)
+    if stroke:
+        st = mm.filter(ImageFilter.MaxFilter(stroke * 2 + 1))
+        sl = Image.new("RGBA", (W2, H2), (52, 22, 4, 255)); sl.putalpha(st)
+        out = Image.alpha_composite(out, sl)
+        # thin bright rim outside dark stroke for engraved feel
+    fill = gold_fill((W2, H2 - 2 * pad), style)
+    fl = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    fl.paste(fill, (0, pad))
+    fl.putalpha(mm)
+    out = Image.alpha_composite(out, fl)
+    # inner highlight (top-left bevel)
+    if style == "gold":
+        inner = np.asarray(mm, dtype=np.float32) / 255
+        sh2 = np.roll(np.roll(inner, 2, 0), 2, 1)
+        bev = np.clip(inner - sh2, 0, 1) * 200
+        bl = Image.new("RGBA", (W2, H2), (255, 255, 240, 0)); bl.putalpha(Image.fromarray(bev.astype(np.uint8)))
+        out = Image.alpha_composite(out, bl)
+    return out, mm
+
+# ---------------------------------------------------------------- ornaments (drawn at 3x then downsampled)
+SS = 3
+
+def spiral(cx, cy, r0, turns, direction, start_ang):
+    pts = []
+    n = 80
+    for i in range(n + 1):
+        t = i / n
+        a = start_ang + direction * t * turns * 2 * math.pi
+        r = r0 * (1 - 0.85 * t)
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return pts
+
+def flourish(w, h, flip=False):
+    """Scroll flourish pointing to the right edge (toward text) — used beside headings."""
+    img = Image.new("L", (w * SS, h * SS), 0)
+    d = ImageDraw.Draw(img)
+    cy = h * SS / 2
+    L = w * SS
+    lw = int(2.2 * SS)
+    # main tapering line
+    for i in range(0, int(L * 0.80), 2):
+        t = i / (L * 0.80)
+        th = max(1, (0.6 + 2.4 * t) * SS)
+        d.ellipse((i - th, cy - th, i + th, cy + th), fill=255)
+    # big curl near inner end
+    cx = L * 0.80; r = h * SS * 0.36
+    pts = spiral(cx, cy - r, r, 1.15, 1, math.pi / 2)
+    d.line(pts, fill=255, width=lw + SS, joint="curve")
+    pts = spiral(cx - r * 1.4, cy + r * 0.85, r * 0.75, 1.1, -1, -math.pi / 2)
+    d.line(pts, fill=255, width=lw, joint="curve")
+    # small leaf curls along the line
+    for k, fx in enumerate([0.3, 0.52]):
+        rr = h * SS * (0.16 + 0.05 * k)
+        sgn = -1 if k % 2 == 0 else 1
+        pts = spiral(L * fx, cy + sgn * rr, rr, 0.95, sgn, -sgn * math.pi / 2)
+        d.line(pts, fill=255, width=lw, joint="curve")
+    # diamond at tip
+    tx = L * 0.97
+    d.polygon([(tx - 9 * SS, cy), (tx, cy - 7 * SS), (tx + 9 * SS, cy), (tx, cy + 7 * SS)], fill=255)
+    d.ellipse((4 * SS - 5 * SS, cy - 5 * SS, 4 * SS + 5 * SS, cy + 5 * SS), fill=255)
+    img = img.resize((w, h), Image.LANCZOS)
+    if flip:
+        img = img.transpose(Image.FLIP_LEFT_RIGHT)
+    return img
+
+def metal_layer(mask, glow=8):
+    """Turn an L mask into a gold ornament RGBA with dark edge and glow."""
+    w, h = mask.size
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    if glow:
+        g = mask.filter(ImageFilter.GaussianBlur(glow))
+        gl = Image.new("RGBA", (w, h), (255, 160, 50, 0)); gl.putalpha(g.point(lambda v: int(v * 0.9)))
+        out = Image.alpha_composite(out, gl)
+    st = mask.filter(ImageFilter.MaxFilter(5))
+    sl = Image.new("RGBA", (w, h), (50, 20, 2, 0)); sl.putalpha(st.point(lambda v: int(v * 0.85)))
+    out = Image.alpha_composite(out, sl)
+    fill = gold_fill((w, h), "gold"); fl = fill.convert("RGBA"); fl.putalpha(mask)
+    return Image.alpha_composite(out, fl)
+
+def frame_shape(w, h, notch, radius=0):
+    """Panel with concave (inverted round) corners like the reference's plaque."""
+    m = Image.new("L", (w * SS, h * SS), 0)
+    d = ImageDraw.Draw(m)
+    d.rectangle((0, 0, w * SS, h * SS), fill=255)
+    n = notch * SS
+    for (cx, cy) in [(0, 0), (w * SS, 0), (0, h * SS), (w * SS, h * SS)]:
+        d.ellipse((cx - n, cy - n, cx + n, cy + n), fill=0)
+    return m
+
+def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
+    """Dark translucent plaque with gold double border & corner scrolls. Returns RGBA, gold mask."""
+    pad = 30
+    Wp, Hp = w + pad * 2, h + pad * 2
+    out = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0))
+    shape = frame_shape(w, h, notch).resize((w, h), Image.LANCZOS)
+    # body: dark brown radial-ish gradient
+    yy, xx = np.mgrid[0:h, 0:w]
+    dist = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    base = np.stack([60 - 35 * dist, 36 - 24 * dist, 18 - 12 * dist], -1).clip(0, 255)
+    body = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA")
+    body.putalpha(shape.point(lambda v: int(v * fill_alpha / 255)))
+    # soft outer shadow
+    shm = Image.new("L", (Wp, Hp), 0); shm.paste(shape, (pad, pad))
+    shl = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); shl.putalpha(shm.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6)))
+    out = Image.alpha_composite(out, shl)
+    tmp = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); tmp.paste(body, (pad, pad))
+    out = Image.alpha_composite(out, tmp)
+    # border lines (gold) drawn at SS
+    bm = Image.new("L", (Wp * SS, Hp * SS), 0)
+    d = ImageDraw.Draw(bm)
+    def notched_outline(inset, width):
+        x0, y0 = (pad + inset) * SS, (pad + inset) * SS
+        x1, y1 = (pad + w - inset) * SS, (pad + h - inset) * SS
+        n = (notch + inset) * SS
+        cx0, cy0, cx1, cy1 = pad * SS, pad * SS, (pad + w) * SS, (pad + h) * SS
+        wd = int(width * SS)
+        d.line([(cx0 + n, y0), (cx1 - n, y0)], fill=255, width=wd)
+        d.line([(cx0 + n, y1), (cx1 - n, y1)], fill=255, width=wd)
+        d.line([(x0, cy0 + n), (x0, cy1 - n)], fill=255, width=wd)
+        d.line([(x1, cy0 + n), (x1, cy1 - n)], fill=255, width=wd)
+        d.arc((cx0 - n, cy0 - n, cx0 + n, cy0 + n), 0, 90, fill=255, width=wd)
+        d.arc((cx1 - n, cy0 - n, cx1 + n, cy0 + n), 90, 180, fill=255, width=wd)
+        d.arc((cx0 - n, cy1 - n, cx0 + n, cy1 + n), 270, 360, fill=255, width=wd)
+        d.arc((cx1 - n, cy1 - n, cx1 + n, cy1 + n), 180, 270, fill=255, width=wd)
+    notched_outline(3, 4.5 if accent else 3.5)
+    notched_outline(12, 1.6)
+    # corner scrolls
+    for sx, sy, cx, cy in [(1, 1, pad, pad), (-1, 1, pad + w, pad), (1, -1, pad, pad + h), (-1, -1, pad + w, pad + h)]:
+        r = notch * 0.55 * SS
+        ox, oy = cx * SS + sx * (notch + 22) * SS, cy * SS + sy * (notch + 22) * SS
+        pts = spiral(ox, oy, r, 1.2, sx * sy, math.atan2(-sy, -sx))
+        d.line(pts, fill=255, width=int(2.4 * SS), joint="curve")
+        d.ellipse((cx * SS + sx * 18 * SS - 6 * SS, cy * SS + sy * 18 * SS - 6 * SS,
+                   cx * SS + sx * 18 * SS + 6 * SS, cy * SS + sy * 18 * SS + 6 * SS), fill=255)
+    # center ornaments on top & bottom edges
+    for yy0, sgn in [(pad, -1), (pad + h, 1)]:
+        cx = (pad + w / 2) * SS; cyy = yy0 * SS
+        d.polygon([(cx - 16 * SS, cyy), (cx, cyy + sgn * 13 * SS), (cx + 16 * SS, cyy), (cx, cyy - sgn * 13 * SS)], fill=255)
+        for s in (-1, 1):
+            pts = spiral(cx + s * 40 * SS, cyy + sgn * 10 * SS, 13 * SS, 1.0, s * sgn, math.pi / 2 * -sgn)
+            d.line(pts, fill=255, width=int(2 * SS), joint="curve")
+    bm = bm.resize((Wp, Hp), Image.LANCZOS)
+    out = Image.alpha_composite(out, metal_layer(bm, glow=6 if not accent else 10))
+    return out, bm, pad
+
+# ---------------------------------------------------------------- build layers
+layers = []  # (RGBA full-frame, gold mask L full-frame, appear_time)
+
+def new_layer():
+    return Image.new("RGBA", (W, H), (0, 0, 0, 0)), Image.new("L", (W, H), 0)
+
+def put(layer, gm, img, x, y, mask=None, center=True):
+    if center:
+        x = int(x - img.width / 2); y = int(y - img.height / 2)
+    layer.alpha_composite(img, (int(x), int(y)))
+    if mask is not None:
+        tmp = Image.new("L", (W, H), 0); tmp.paste(mask, (int(x), int(y)))
+        gm.paste(Image.fromarray(np.maximum(np.asarray(gm), np.asarray(tmp))))
+
+# subtle darkening band behind the content for readability
+dark = np.zeros((H, W), np.float32)
+yy = np.arange(H)[:, None]
+dark += np.clip(1 - np.abs((yy - 960) / 600.0) ** 3, 0, 1) * 95
+dark_layer = Image.new("RGBA", (W, H), (10, 3, 0, 0)); dark_layer.putalpha(Image.fromarray(dark.astype(np.uint8)))
+
+# --- Header
+L1, G1 = new_layer()
+t, m = fancy_text("選べる", font(F800, 62), style="white", stroke=5, glow=14, spacing=8)
+put(L1, G1, t, W / 2, 452)
+put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
+put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
+t, m = fancy_text("初回料金プラン", font(F800, 118), style="gold", stroke=8, glow=22, spacing=2)
+put(L1, G1, t, W / 2, 556, m)
+ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
+for i in range(0, 900 * SS, 2):
+    tt = 1 - abs(i / (900 * SS) - 0.5) * 2
+    th = (0.4 + 2.0 * tt) * SS
+    d.ellipse((i - th, 15 * SS - th, i + th, 15 * SS + th), fill=255)
+d.polygon([(450 * SS - 14 * SS, 15 * SS), (450 * SS, 4 * SS), (450 * SS + 14 * SS, 15 * SS), (450 * SS, 26 * SS)], fill=255)
+ul = ul.resize((900, 30), Image.LANCZOS)
+put(L1, G1, metal_layer(ul, 5), W / 2, 638)
+layers.append((L1, G1, 0.15))
+
+def ftext(txt, f, **kw):
+    out, mm = fancy_text(txt, f, **kw)
+    g = kw.get("glow", 18); s = kw.get("stroke", 6)
+    return out, mm, g * 2 + s + 10
+
+def ribbon(text_img, rw, rh):
+    rib = Image.new("L", (rw * SS, rh * SS), 0); d = ImageDraw.Draw(rib)
+    k = 16 * SS
+    d.polygon([(0, 0), (rw * SS, 0), (rw * SS - k, rh * SS / 2), (rw * SS, rh * SS), (0, rh * SS), (k, rh * SS / 2)], fill=255)
+    rib = rib.resize((rw, rh), Image.LANCZOS)
+    grad = np.linspace(1, 0.5, rh)[:, None, None] * np.array([205, 24, 18])[None, None, :]
+    rc = Image.fromarray(np.repeat(grad, rw, 1).astype(np.uint8), "RGB").convert("RGBA"); rc.putalpha(rib)
+    edge = rib.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.MaxFilter(3))
+    rl = Image.alpha_composite(rc, metal_layer(edge, 0))
+    return rl
+
+# --- Plan cards
+plans = [
+    ("60", "1000", "パネル指名無し", None),
+    ("60", "3000", "パネル指名2人", None),
+    ("120", "10000", "パネル指名2人", "飲み直し確定"),
+]
+cw = 950
+cards = [(743, 146), (909, 146), (1093, 182)]
+for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
+    Lc, Gc = new_layer()
+    accent = badge is not None
+    pl, pm, pad = plaque(cw, ch, notch=28, fill_alpha=205 if accent else 185, accent=accent)
+    put(Lc, Gc, pl, W / 2, cy, pm)
+    left = W / 2 - cw / 2
+    # duration medallion
+    medx = left + 100
+    D = 124
+    med = Image.new("L", (D * SS, D * SS), 0); d = ImageDraw.Draw(med)
+    d.ellipse((4 * SS, 4 * SS, (D - 4) * SS, (D - 4) * SS), outline=255, width=int(3 * SS))
+    d.ellipse((12 * SS, 12 * SS, (D - 12) * SS, (D - 12) * SS), outline=255, width=int(1.3 * SS))
+    med = med.resize((D, D), Image.LANCZOS)
+    dd = Image.new("L", (D * SS, D * SS), 0); ImageDraw.Draw(dd).ellipse((5 * SS, 5 * SS, (D - 5) * SS, (D - 5) * SS), fill=255)
+    dd = dd.resize((D, D), Image.LANCZOS)
+    disc = Image.new("RGBA", (D, D), (150, 22, 14, 255) if accent else (88, 40, 10, 255)); disc.putalpha(dd.point(lambda v: int(v * 0.92)))
+    disc = Image.alpha_composite(disc, metal_layer(med, 4))
+    put(Lc, Gc, disc, medx, cy)
+    t, m = fancy_text(num, font(F800, 56 if len(num) < 3 else 46), style="white", stroke=4, glow=0)
+    put(Lc, Gc, t, medx, cy - 14)
+    t, m = fancy_text("分", font(F800, 30), style="cream", stroke=3, glow=0)
+    put(Lc, Gc, t, medx, cy + 30)
+    # price: number + 円 baseline aligned
+    nt, nm, npd = ftext(price, font(F800, 108), style="gold", stroke=7, glow=16)
+    yt, ym, ypd = ftext("円", font(F800, 64), style="gold", stroke=6, glow=12)
+    px = left + 178
+    bottom = cy + 42
+    nx = px - npd
+    put(Lc, Gc, nt, nx, bottom - (nt.height - npd), nm, center=False)
+    yx = px + (nt.width - 2 * npd) + 4 - ypd
+    put(Lc, Gc, yt, yx, bottom - (yt.height - ypd) + 2, ym, center=False)
+    # right column: designation (+ ribbon)
+    colx = left + 790 if len(price) > 4 else left + 760
+    colx = W / 2 + cw / 2 - 165
+    sf = font(F800, 40)
+    if accent:
+        st, sm = fancy_text(sub, sf, style="white", stroke=4, glow=0)
+        put(Lc, Gc, st, colx, cy - 36)
+        bt, bm = fancy_text(badge, font(F800, 40), style="yellow", stroke=4, glow=10)
+        rl = ribbon(bt, 300, 62)
+        put(Lc, Gc, rl, colx, cy + 34)
+        put(Lc, Gc, bt, colx, cy + 32)
+    else:
+        st, sm = fancy_text(sub, sf, style="white", stroke=4, glow=0)
+        put(Lc, Gc, st, colx, cy)
+    # thin vertical separator
+    sep = Image.new("L", (6, int(ch * 0.62)), 0); ImageDraw.Draw(sep).line([(3, 0), (3, int(ch * 0.62))], fill=200, width=2)
+    put(Lc, Gc, metal_layer(sep, 0), colx - 175, cy)
+    layers.append((Lc, Gc, 0.45 + i * 0.25))
+
+# --- Info panel (like reference)
+Lp, Gp = new_layer()
+pw, ph = 950, 252
+pcy = 1355
+pl, pm, pad = plaque(pw, ph, notch=44, fill_alpha=205)
+put(Lp, Gp, pl, W / 2, pcy, pm)
+f40 = font(F800, 39)
+y1 = pcy - ph / 2 + 62
+a, am, apd = ftext("LINE初回優先受付窓口", f40, style="yellow", stroke=4, glow=0)
+b, bm_, bpd = ftext("から事前にご予約", f40, style="white", stroke=4, glow=0)
+tot = (a.width - 2 * apd) + (b.width - 2 * bpd)
+x0 = W / 2 - tot / 2
+put(Lp, Gp, a, x0 - apd, y1 - a.height / 2, center=False)
+put(Lp, Gp, b, x0 + a.width - 2 * apd - bpd, y1 - b.height / 2, center=False)
+t, m = fancy_text("いただくとスムーズなご案内が可能です", f40, style="white", stroke=4, glow=0)
+put(Lp, Gp, t, W / 2, y1 + 56)
+dv = Image.new("L", (640 * SS, 20 * SS), 0); d = ImageDraw.Draw(dv)
+d.line([(0, 10 * SS), (290 * SS, 10 * SS)], fill=255, width=int(1.6 * SS))
+d.line([(350 * SS, 10 * SS), (640 * SS, 10 * SS)], fill=255, width=int(1.6 * SS))
+d.polygon([(320 * SS - 12 * SS, 10 * SS), (320 * SS, 2 * SS), (320 * SS + 12 * SS, 10 * SS), (320 * SS, 18 * SS)], fill=255)
+dv = dv.resize((640, 20), Image.LANCZOS)
+put(Lp, Gp, metal_layer(dv, 3), W / 2, y1 + 102)
+t, m = fancy_text("缶＆ソフトドリンク、鏡月飲み放題", font(F800, 48), style="gold", stroke=5, glow=10)
+put(Lp, Gp, t, W / 2, y1 + 152, m)
+layers.append((Lp, Gp, 1.2))
+
+# ---------------------------------------------------------------- per-frame compositing
+def ease(x):
+    x = min(max(x, 0), 1)
+    return 1 - (1 - x) ** 3
+
+lay_np = [(np.asarray(L, dtype=np.float32) / 255, np.asarray(G, dtype=np.float32) / 255, t0) for L, G, t0 in layers]
+dark_np = np.asarray(dark_layer, dtype=np.float32) / 255
+yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+diag = (xx * 0.6 + yy * 0.35)
+
+def over(dst, src):
+    sa = src[..., 3:4]
+    da = dst[..., 3:4]
+    oa = sa + da * (1 - sa)
+    rgb = (src[..., :3] * sa + dst[..., :3] * da * (1 - sa)) / np.maximum(oa, 1e-6)
+    return np.concatenate([rgb, oa], -1)
+
+static_full = None
+def frame(fi):
+    global static_full
+    t = fi / FPS
+    intro_done = t > 2.2
+    if intro_done and static_full is not None:
+        acc = static_full.copy()
+    else:
+        acc = dark_np.copy(); acc[..., 3] *= ease(t / 0.8)
+        for L, G, t0 in lay_np:
+            k = ease((t - t0) / 0.6)
+            if k <= 0:
+                continue
+            src = L.copy(); src[..., 3] *= k
+            if k < 1:  # slide up during appearance
+                shift = int((1 - k) * 40)
+                src = np.roll(src, shift, 0)
+            acc = over(acc, src)
+        if intro_done:
+            static_full = acc.copy()
+    # shimmer: diagonal light band sweeping every 3.3s
+    period = 3.3
+    ph = ((t - 1.6) % period) / 1.1
+    if ph < 1 and t > 1.6:
+        center = -300 + ph * (W * 0.6 + H * 0.35 + 600)
+        band = np.exp(-((diag - center) / 55) ** 2)
+        gm = sum(G for _, G, _ in lay_np).clip(0, 1)
+        add = (band * gm * 0.75)[..., None]
+        acc = acc.copy()
+        acc[..., :3] = acc[..., :3] + (1 - acc[..., :3]) * add
+    return (acc * 255).clip(0, 255).astype(np.uint8)
+
+if PREVIEW:
+    bg = Image.open(BG).convert("RGBA").resize((W, H))
+    f = Image.fromarray(frame(int(sys.argv[4]) if len(sys.argv) > 4 else 60), "RGBA")
+    Image.alpha_composite(bg, f).convert("RGB").save(OUT)
+    sys.exit()
+
+N = int(DUR * FPS)
+cmd = ["ffmpeg", "-v", "error", "-y", "-i", BG,
+       "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+       "-filter_complex", "[0:v]scale=1080:1920,setsar=1[b];[b][1:v]overlay=0:0:format=auto,format=yuv420p[v]",
+       "-map", "[v]", "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", "17",
+       "-r", str(FPS), "-t", str(DUR), "-movflags", "+faststart", OUT]
+p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+for i in range(N):
+    p.stdin.write(frame(i).tobytes())
+p.stdin.close(); p.wait()
+print("done", p.returncode)
