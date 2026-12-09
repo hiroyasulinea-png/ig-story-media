@@ -738,3 +738,128 @@ def render(layers, bg_path, out_path, preview=None, darken=dark_layer, dur=DUR, 
         p.stdin.write(frame(i).tobytes())
     p.stdin.close(); p.wait()
     print("done", out_path, p.returncode)
+
+# ================================================================ deluxe title lettering (gold / red, several finishes)
+_TITLE_FACES = {
+    # vertical colour stops across the glyph band (0 = top, 1 = bottom)
+    "gold_chrome": [(0, (255, 252, 226)), (0.38, (252, 222, 140)), (0.49, (150, 92, 18)), (0.55, (204, 146, 46)),
+                    (0.78, (255, 234, 160)), (1, (196, 134, 44))],
+    "gold_leaf":   [(0, (255, 248, 214)), (0.5, (240, 200, 110)), (1, (206, 150, 58))],
+    "red_chrome":  [(0, (255, 160, 150)), (0.38, (236, 46, 56)), (0.49, (96, 0, 12)), (0.55, (172, 10, 28)),
+                    (0.78, (246, 76, 76)), (1, (130, 0, 18))],
+    "red_lacquer": [(0, (255, 92, 86)), (0.55, (210, 16, 32)), (1, (150, 0, 20))],
+    "red_gold":    [(0, (255, 236, 160)), (0.3, (246, 196, 96)), (0.52, (226, 40, 44)), (1, (140, 0, 18))],
+}
+_RIM_GOLD = [(0, (255, 250, 214)), (0.42, (246, 206, 110)), (0.5, (140, 84, 16)), (0.58, (214, 156, 56)), (1, (255, 232, 150))]
+
+def _vgrad(h, w, stops, top, bot):
+    t = np.clip((np.arange(h) - top) / max(1, bot - top), 0, 1)
+    out = np.zeros((h, 3), np.float32)
+    for i in range(3):
+        out[:, i] = np.interp(t, [s[0] for s in stops], [s[1][i] for s in stops])
+    return np.broadcast_to(out[:, None, :], (h, w, 3)).copy()
+
+def _bevel_light(mask_f, width, sc):
+    """Rounded-bevel lighting term in [-1, 1] (light from top-left)."""
+    dist = ndi.distance_transform_edt(mask_f > 0.5).astype(np.float32)
+    hgt = ndi.gaussian_filter(np.clip(dist / width, 0, 1), 0.8 * sc)
+    gy, gx = np.gradient(hgt)
+    return np.clip((-gx - gy) * width * 0.75, -1, 1)[..., None]
+
+def _shade(col, lam, hi=0.75, lo=0.55, hi_rgb=(255, 244, 226)):
+    return np.where(lam > 0, col + (np.array(hi_rgb, np.float32) - col) * lam * hi, col * (1 + lam * lo))
+
+def star_glint(size):
+    """Four-point lens glint (RGBA)."""
+    s = size
+    yy, xx = np.mgrid[-s:s + 1, -s:s + 1].astype(np.float32)
+    r = np.sqrt(xx ** 2 + yy ** 2) + 1e-3
+    core = np.exp(-(r / (s * 0.08)) ** 2)
+    rays = np.exp(-(np.abs(yy) / (s * 0.025)) ** 2) * np.clip(1 - np.abs(xx) / s, 0, 1) ** 2 \
+         + np.exp(-(np.abs(xx) / (s * 0.025)) ** 2) * np.clip(1 - np.abs(yy) / s, 0, 1) ** 2
+    halo = np.exp(-(r / (s * 0.35)) ** 2) * 0.35
+    a = np.clip(core + rays + halo, 0, 1)
+    rgb = np.stack([np.full_like(a, 255), 236 + 19 * core, 200 + 55 * core], -1)
+    return Image.fromarray(np.dstack([rgb, a * 255]).clip(0, 255).astype(np.uint8), "RGBA")
+
+def deluxe_title(txt, size, face="gold_chrome", rim=0, rim_style="gold", depth=8, side="auto",
+                 spacing=4, sc=2, glints=(), mottle=0.0, seed=3, glow_rgb=None):
+    """Luxury title: Zen Old Mincho with a metallic face, optional gold rim, rounded bevel,
+    extruded side and lens glints. No sparkle dots inside the letters.
+    rim: rim width in px (0 = none). glints: list of (x_frac, y_frac, size_px) on the text box."""
+    f = font(FZEN, size * sc)
+    m = text_mask(txt, f, spacing * sc)
+    pad = (44 + rim + depth) * sc
+    w2, h2 = m.width + pad * 2, m.height + pad * 2
+    M = Image.new("L", (w2, h2), 0); M.paste(m, (pad, pad))
+    Mf = np.asarray(M, np.float32) / 255
+    top, bot = pad, pad + m.height
+    # --- face
+    col = _vgrad(h2, w2, _TITLE_FACES[face], top, bot)
+    if mottle:
+        rng = np.random.default_rng(seed)
+        def noise(scale):
+            smp = rng.random((max(2, h2 // scale), max(2, w2 // scale))).astype(np.float32)
+            return np.asarray(Image.fromarray((smp * 255).astype(np.uint8)).resize((w2, h2), Image.BICUBIC), np.float32) / 255
+        n = np.clip((0.6 * noise(14 * sc) + 0.4 * noise(5 * sc) - 0.5) * 2 + 0.5, 0, 1)[..., None] ** 2
+        col = col * (1 - n * mottle)
+    col = _shade(col, _bevel_light(Mf, max(2.0, size * 0.05 * sc), sc))
+    face_img = Image.fromarray(np.dstack([col.clip(0, 255), Mf * 255]).astype(np.uint8), "RGBA")
+    # --- rim (thick gold frame around every glyph)
+    outer = M
+    rim_img = None
+    if rim:
+        R = M
+        for _ in range(rim * sc // 2):
+            R = R.filter(ImageFilter.MaxFilter(5))
+        R = R.filter(ImageFilter.GaussianBlur(0.7 * sc))
+        Rf = np.asarray(R, np.float32) / 255
+        rstops = _RIM_GOLD if rim_style == "gold" else _TITLE_FACES["red_chrome"]
+        rc = _vgrad(h2, w2, rstops, top - rim * sc, bot + rim * sc)
+        rc = _shade(rc, _bevel_light(Rf, max(2.0, rim * sc * 0.9), sc), hi=0.85, lo=0.6)
+        rim_img = Image.fromarray(np.dstack([rc.clip(0, 255), Rf * 255]).astype(np.uint8), "RGBA")
+        # thin dark groove between rim and face
+        groove = M.filter(ImageFilter.MaxFilter(2 * sc + 1))
+        gl_ = Image.new("RGBA", (w2, h2), (60, 22, 2, 0)); gl_.putalpha(groove)
+        rim_img = Image.alpha_composite(rim_img, gl_)
+        outer = R
+    # --- extruded side
+    out = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
+    gcol = glow_rgb or ((255, 70, 20) if face.startswith("red") else (255, 150, 40))
+    g = outer.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(20 * sc))
+    gl = Image.new("RGBA", (w2, h2), gcol + (0,)); gl.putalpha(g.point(lambda v: int(v * 0.85)))
+    out = Image.alpha_composite(out, gl)
+    shd = outer.filter(ImageFilter.MaxFilter(2 * sc + 1)).filter(ImageFilter.GaussianBlur(5 * sc))
+    sl = Image.new("RGBA", (w2, h2), (20, 4, 0, 0)); sl.putalpha(shd.point(lambda v: int(v * 0.9)))
+    sl = ImageChops.offset(sl, 3 * sc, (depth + 4) * sc)
+    out = Image.alpha_composite(out, sl)
+    if depth:
+        if side == "auto":
+            side = "gold" if (face.startswith("gold") or rim) else "red"
+        near, far = {"gold": ((176, 112, 26), (62, 30, 2)), "red": ((150, 16, 22), (48, 0, 4))}[side]
+        D = depth * sc
+        side_m = Image.new("L", (w2, h2), 0)
+        for k in range(D, 0, -1):
+            sm = ImageChops.offset(outer, int(round(k * 0.3)), k)
+            side_m = ImageChops.lighter(side_m, sm)
+            fr = k / D
+            c = tuple(int(near[i] + (far[i] - near[i]) * fr) for i in range(3))
+            lay = Image.new("RGBA", (w2, h2), c + (0,)); lay.putalpha(sm)
+            out = Image.alpha_composite(out, lay)
+        edge = side_m.filter(ImageFilter.MaxFilter(2 * sc + 1))
+        el = Image.new("RGBA", (w2, h2), (40, 14, 0, 0)); el.putalpha(edge)
+        out = Image.alpha_composite(el, out)
+    # outline
+    ol = outer.filter(ImageFilter.MaxFilter(2 * sc + 1))
+    oll = Image.new("RGBA", (w2, h2), (48, 18, 2, 0)); oll.putalpha(ol)
+    out = Image.alpha_composite(out, oll)
+    if rim_img is not None:
+        out = Image.alpha_composite(out, rim_img)
+    out = Image.alpha_composite(out, face_img)
+    out = out.resize((w2 // sc, h2 // sc), Image.LANCZOS)
+    mask = outer.resize((w2 // sc, h2 // sc), Image.LANCZOS)
+    for gx, gy, gs in glints:
+        st = star_glint(gs)
+        x = int(pad / sc + gx * m.width / sc - gs); y = int(pad / sc + gy * m.height / sc - gs)
+        out.alpha_composite(st, (max(0, x), max(0, y)))
+    return out, mask

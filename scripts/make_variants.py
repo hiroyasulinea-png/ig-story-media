@@ -17,6 +17,7 @@ PLANS = [  # (分, 料金, 指名, バッジ)
 LINE_HEAD = "LINE初回優先受付窓口"
 LINE_REST = "から事前にご予約いただくと"
 LINE_TAIL = "スムーズなご案内が可能です"
+TITLE_FN = None   # set to a callable returning (RGBA, mask) to swap the B title
 LINE_ID = "初回優先LINE@675puvrr"
 DRINK = "60分間 缶＆ソフトドリンク、鏡月飲み放題"
 
@@ -135,7 +136,7 @@ def build_B():
     layers = []
     L, G = new_layer()
     header_select(L, G, 445, 56)
-    t, m = lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
+    t, m = TITLE_FN() if TITLE_FN else lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
     put(L, G, t, W / 2, 560, m)
     layers.append((L, G, 0.15))
     bw, bh, gap = 316, 480, 18
