@@ -17,6 +17,7 @@ PLANS = [  # (分, 料金, 指名, バッジ)
 LINE_HEAD = "LINE初回優先受付窓口"
 LINE_REST = "から事前にご予約いただくと"
 LINE_TAIL = "スムーズなご案内が可能です"
+TITLE_G1 = dict(face="gold_chrome", rim=0, depth=9, spacing=4, glints=[(0.02, 0.08, 46), (0.985, 0.1, 38)])
 TITLE_FN = None   # set to a callable returning (RGBA, mask) to swap the B title
 LINE_ID = "初回優先LINE@675puvrr"
 DRINK = "60分間 缶＆ソフトドリンク、鏡月飲み放題"
@@ -89,9 +90,13 @@ def line_search(L, G, cy, w=900, h=74, text=None):
     t, _ = fancy_text(text or LINE_HEAD, font(F800, 42), style="lime", stroke=0, glow=10, glow_rgb=(120, 255, 60), shadow=False)
     put(L, G, t, W / 2 + tile / 2, cy)
 
-def header_select(L, G, cy, size=60):
-    t, _ = white("選べる", size, stroke=5, glow=14, spacing=8)
-    put(L, G, t, W / 2, cy)
+def header_select(L, G, cy, size=60, style="white"):
+    if style == "gold":   # pattern-D style, blends with metallic titles
+        t, m = select_label(size + 4)
+        put(L, G, t, W / 2, cy, m)
+    else:
+        t, _ = white("選べる", size, stroke=5, glow=14, spacing=8)
+        put(L, G, t, W / 2, cy)
     put(L, G, metal_layer(flourish(230, int(size * 0.95))), W / 2 - 270, cy)
     put(L, G, metal_layer(flourish(230, int(size * 0.95), True)), W / 2 + 270, cy)
 
@@ -135,8 +140,8 @@ def short_rule(width=190):
 def build_B():
     layers = []
     L, G = new_layer()
-    header_select(L, G, 445, 56)
-    t, m = TITLE_FN() if TITLE_FN else lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
+    header_select(L, G, 445, 60, style="gold")
+    t, m = TITLE_FN() if TITLE_FN else deluxe_title("初回料金プラン", 128, **TITLE_G1)
     put(L, G, t, W / 2, 560, m)
     layers.append((L, G, 0.15))
     bw, bh, gap = 316, 480, 18

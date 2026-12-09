@@ -41,6 +41,9 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
 
 - **タイトル（初回料金プランなど）の赤文字** は `lux_text(..., tone="red", depth=7, bevel=True)`（金文字と同じ極太明朝を赤にして、立体の厚みと面の丸みを付けたもの）を使う。赤一色の平らな文字はのっぺりして見えるので避ける。`facet_text` の ruby はタイトルに白い点々（きらめき）が出るので使わない。
 
+- **採用中のタイトル: G1（金の鏡面・立体）** = `deluxe_title(..., face="gold_chrome", depth=9, glints=...)`。候補一覧は `media/title_options/`（`scripts/title_options.py`）。
+- **「選べる」** はパターンDの金のカット面（`select_label()`）にして、金属調のタイトルになじませる。白い明朝の「選べる」は金属調タイトルと合わないので使わない。
+
 ### 店舗情報
 - 初回のLINE: 検索窓には「初回優先LINE@675puvrr」、その下は「こちらからご予約いただくと／スムーズなご案内が可能です」。
 
@@ -72,6 +75,7 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
 - `scripts/make_story.py` — 背景動画に文字や枠を重ねて書き出す。
   - 動画: `python3 scripts/make_story.py <背景.mp4> <出力.mp4>`
   - 1コマの確認: `python3 scripts/make_story.py <背景の静止画.png> <出力.png> preview <フレーム番号>`
+  - `LOX_TITLE=G1` を付けると G1 タイトル＋金の「選べる」＋上下の余白そろえ（出力例: `media/lox_first_price_story_G1.mp4`）。付けないと赤の立体タイトル版。
 - フォントは `scripts/fonts/` にある（Shippori Mincho B1、Zen Old Mincho、Cinzel、Playfair Display、Yuji Boku、Potta One。いずれも SIL Open Font License）。
 - `scripts/make_variants.py` — 選べる初回料金プランの4パターン（A 金の唐草数字 / B 赤×金のボックス / C 金の筆文字 / D ルビーのクリスタル）。B はタイトルをルビーのカット面に替え、箱を透ける赤＋金の装飾枠にした改良版（好評）。A・C は上の「使わないもの」に当たる文字を含むので、作り直すときはその部分を差し替える。
   - `python3 scripts/make_variants.py <背景.mp4> media/variants [A B C D]`（`preview` を付けると1コマの PNG、`still` を付けると静止画版。静止画版は背景の最後のコマを PNG で渡す）

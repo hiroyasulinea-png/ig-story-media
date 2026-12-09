@@ -863,3 +863,8 @@ def deluxe_title(txt, size, face="gold_chrome", rim=0, rim_style="gold", depth=8
         x = int(pad / sc + gx * m.width / sc - gs); y = int(pad / sc + gy * m.height / sc - gs)
         out.alpha_composite(st, (max(0, x), max(0, y)))
     return out, mask
+
+
+def select_label(size=64):
+    """「選べる」 in the pattern-D style: chiselled gold Zen Old Mincho (no sparkle dots)."""
+    return facet_text("選べる", FZEN, size, "gold", spacing=10, sparkle=False, glow=12, glow_k=0.7)

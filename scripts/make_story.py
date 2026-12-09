@@ -399,12 +399,22 @@ dark_layer = Image.new("RGBA", (W, H), (10, 3, 0, 0)); dark_layer.putalpha(Image
 
 # --- Header
 L1, G1 = new_layer()
-t, m = fancy_text("選べる", font(F800, 62), style="white", stroke=5, glow=14, spacing=8)
-put(L1, G1, t, W / 2, 452)
+from loxfx import select_label, deluxe_title, balance_layers
+TITLE = os.environ.get("LOX_TITLE", "red")   # "red" (3D red lux) or "G1" (gold chrome)
+if TITLE == "G1":
+    t, m = select_label(66)
+    put(L1, G1, t, W / 2, 452, m)
+else:
+    t, m = fancy_text("選べる", font(F800, 62), style="white", stroke=5, glow=14, spacing=8)
+    put(L1, G1, t, W / 2, 452)
 put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
 put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
 from loxfx import lux_text as _lux_text  # gold-title lettering, recoloured red (no sparkle dots)
-t, m = _lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
+if TITLE == "G1":
+    t, m = deluxe_title("初回料金プラン", 128, face="gold_chrome", rim=0, depth=9, spacing=4,
+                        glints=[(0.02, 0.08, 46), (0.985, 0.1, 38)])
+else:
+    t, m = _lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
 put(L1, G1, t, W / 2, 556, m)
 ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
 for i in range(0, 900 * SS, 2):
@@ -526,6 +536,8 @@ def ease(x):
     x = min(max(x, 0), 1)
     return 1 - (1 - x) ** 3
 
+if TITLE == "G1":   # centre between the logo and "#ミナミの中心地"
+    layers = balance_layers(layers)
 lay_np = [(np.asarray(L, dtype=np.float32) / 255, np.asarray(G, dtype=np.float32) / 255, t0) for L, G, t0 in layers]
 dark_np = np.asarray(dark_layer, dtype=np.float32) / 255
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
