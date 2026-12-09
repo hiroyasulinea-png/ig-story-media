@@ -508,12 +508,12 @@ for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
 
 # --- Info panel (like reference)
 Lp, Gp = new_layer()
-pw, ph = 950, 252
+pw, ph = 950, 276
 pcy = 1355
 pl, pm, pad = plaque(pw, ph, notch=44, fill_alpha=205)
 put(Lp, Gp, pl, W / 2, pcy, pm)
 f40 = font(F800, 39)
-y1 = pcy - ph / 2 + 44  # content block vertically centred in the panel
+y1 = pcy - ph / 2 + 56  # content block vertically centred in the panel
 a, am, apd = ftext("LINE初回優先受付窓口", f40, style="yellow", stroke=4, glow=0)
 b, bm_, bpd = ftext("から事前にご予約", f40, style="white", stroke=4, glow=0)
 tot = (a.width - 2 * apd) + (b.width - 2 * bpd)
