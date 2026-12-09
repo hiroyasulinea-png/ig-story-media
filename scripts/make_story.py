@@ -316,6 +316,59 @@ def ornate_text(txt, size, spacing=0, sc=2):
     gm = M.resize((w2 // sc, h2 // sc), Image.LANCZOS)
     return out, gm
 
+# ---------------------------------------------------------------- luxe title lettering (like the sample's 初回料金 / 160坪豪華内装)
+FZEN = f"{S}/fonts/zenold900.ttf"
+
+def lux_text(txt, size, spacing=0, sc=2, seed=3):
+    """Heavy high-contrast Mincho, white→champagne-gold fill with gold-leaf mottling,
+    thin warm edge, soft shadow and orange glow. Returns (RGBA, mask)."""
+    f = font(FZEN, size * sc)
+    m = text_mask(txt, f, spacing * sc)
+    pad = 36 * sc
+    w2, h2 = m.width + pad * 2, m.height + pad * 2
+    M = Image.new("L", (w2, h2), 0); M.paste(m, (pad, pad))
+    Mf = np.asarray(M, np.float32) / 255
+    rng = np.random.default_rng(seed)
+    # gold-leaf mottling: multi-scale smooth noise
+    def noise(scale):
+        sm = rng.random((max(2, h2 // scale), max(2, w2 // scale))).astype(np.float32)
+        return np.asarray(Image.fromarray((sm * 255).astype(np.uint8)).resize((w2, h2), Image.BICUBIC), np.float32) / 255
+    n = 0.55 * noise(14 * sc) + 0.3 * noise(6 * sc) + 0.15 * noise(3 * sc)
+    n = np.clip((n - 0.5) * 2.2 + 0.5, 0, 1)
+    yv = np.linspace(0, 1, h2)[:, None]
+    # local vertical position inside the glyph band
+    top, bot = pad, h2 - pad
+    t = np.clip((np.arange(h2) - top) / max(1, bot - top), 0, 1)[:, None]
+    white = np.array([255, 253, 246], np.float32)
+    cream = np.array([250, 236, 205], np.float32)
+    gold = np.array([214, 168, 92], np.float32)
+    base = white * (1 - t[..., None]) + cream * t[..., None]
+    base = np.broadcast_to(base, (h2, w2, 3)).copy()
+    leaf = (n ** 2.2)[..., None]
+    col = base * (1 - leaf * 0.55) + gold * leaf * 0.55
+    # warm gold toward glyph edges (inner edge shading)
+    edge_in = np.asarray(M.filter(ImageFilter.MinFilter(3 * sc + 1)).filter(ImageFilter.GaussianBlur(2 * sc)), np.float32) / 255
+    ed = np.clip(Mf - edge_in, 0, 1)[..., None]
+    col = col * (1 - ed * 0.7) + np.array([170, 112, 40], np.float32) * ed * 0.7
+    # bevel: light from top-left, dark bottom-right
+    sh = np.roll(np.roll(Mf, 2 * sc, 0), 2 * sc, 1)
+    hi = np.clip(Mf - sh, 0, 1)[..., None]
+    col = col + (255 - col) * hi * 0.9
+    glyph = Image.fromarray(np.dstack([col.clip(0, 255), Mf * 255]).astype(np.uint8), "RGBA")
+    out = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
+    g = M.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(20 * sc))
+    gl = Image.new("RGBA", (w2, h2), (255, 140, 30, 0)); gl.putalpha(g.point(lambda v: int(v * 0.95)))
+    out = Image.alpha_composite(out, gl)
+    shd = M.filter(ImageFilter.MaxFilter(2 * sc + 1)).filter(ImageFilter.GaussianBlur(4 * sc))
+    sl = Image.new("RGBA", (w2, h2), (40, 10, 0, 0)); sl.putalpha(shd.point(lambda v: int(v * 0.85)))
+    sl = sl.transform(sl.size, Image.AFFINE, (1, 0, -2 * sc, 0, 1, -4 * sc))
+    out = Image.alpha_composite(out, sl)
+    rim = M.filter(ImageFilter.MaxFilter(2 * sc + 1))
+    rl = Image.new("RGBA", (w2, h2), (120, 64, 14, 0)); rl.putalpha(rim)
+    out = Image.alpha_composite(out, rl)
+    out = Image.alpha_composite(out, glyph)
+    return out.resize((w2 // sc, h2 // sc), Image.LANCZOS), M.resize((w2 // sc, h2 // sc), Image.LANCZOS)
+
 # ---------------------------------------------------------------- build layers
 layers = []  # (RGBA full-frame, gold mask L full-frame, appear_time)
 
@@ -342,7 +395,7 @@ t, m = fancy_text("選べる", font(F800, 62), style="white", stroke=5, glow=14,
 put(L1, G1, t, W / 2, 452)
 put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
 put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
-t, m = ornate_text("初回料金プラン", 128, spacing=0)
+t, m = lux_text("初回料金プラン", 134, spacing=4)
 put(L1, G1, t, W / 2, 556, m)
 ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
 for i in range(0, 900 * SS, 2):
@@ -372,9 +425,9 @@ def ribbon(text_img, rw, rh):
 
 # --- Plan cards
 plans = [
-    ("60", "1000", "パネル指名無し", None),
-    ("60", "3000", "パネル指名2人", None),
-    ("120", "10000", "パネル指名3人", "飲み直し確定"),
+    ("60", "1,000", "パネル指名無し", None),
+    ("60", "3,000", "パネル指名2人", None),
+    ("120", "10,000", "パネル指名3人", "飲み直し確定"),
 ]
 cw = 950
 cards = [(743, 146), (909, 146), (1093, 182)]
@@ -401,7 +454,7 @@ for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
     t, m = fancy_text("分", font(F800, 30), style="cream", stroke=3, glow=0)
     put(Lc, Gc, t, medx, cy + 30)
     # price: number + 円 baseline aligned
-    nt, nm, npd = ftext(price, font(F800, 108), style="gold", stroke=7, glow=16)
+    nt, nm, npd = ftext(price, font(F800, 108 if len(price) < 6 else 94), style="gold", stroke=7, glow=16)
     yt, ym, ypd = ftext("円", font(F800, 64), style="gold", stroke=6, glow=12)
     px = left + 178
     bottom = cy + 42
