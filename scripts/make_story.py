@@ -1,6 +1,6 @@
 import sys, math, subprocess, os
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageChops
 
 S = os.path.dirname(os.path.abspath(__file__))
 BG = sys.argv[1]
@@ -162,7 +162,7 @@ def frame_shape(w, h, notch, radius=0):
         d.ellipse((cx - n, cy - n, cx + n, cy + n), fill=0)
     return m
 
-def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
+def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False, see_through=None):
     """Dark translucent plaque with gold double border & corner scrolls. Returns RGBA, gold mask."""
     pad = 30
     Wp, Hp = w + pad * 2, h + pad * 2
@@ -173,10 +173,18 @@ def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
     dist = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
     base = np.stack([60 - 35 * dist, 36 - 24 * dist, 18 - 12 * dist], -1).clip(0, 255)
     body = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA")
-    body.putalpha(shape.point(lambda v: int(v * fill_alpha / 255)))
+    if see_through:   # (centre_alpha, edge_alpha): clear in the middle, denser toward the frame
+        ca, ea = see_through
+        av = ca + (ea - ca) * np.clip(dist - 0.35, 0, 1)
+        body.putalpha(Image.fromarray((np.asarray(shape, np.float32) / 255 * av).clip(0, 255).astype(np.uint8)))
+    else:
+        body.putalpha(shape.point(lambda v: int(v * fill_alpha / 255)))
     # soft outer shadow
     shm = Image.new("L", (Wp, Hp), 0); shm.paste(shape, (pad, pad))
-    shl = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); shl.putalpha(shm.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6)))
+    shb = shm.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6))
+    if see_through:   # keep the shadow outside the plaque so the inside stays see-through
+        shb = ImageChops.subtract(shb, shm)
+    shl = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); shl.putalpha(shb)
     out = Image.alpha_composite(out, shl)
     tmp = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); tmp.paste(body, (pad, pad))
     out = Image.alpha_composite(out, tmp)
@@ -396,7 +404,7 @@ put(L1, G1, t, W / 2, 452)
 put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
 put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
 from loxfx import lux_text as _lux_text  # gold-title lettering, recoloured red (no sparkle dots)
-t, m = _lux_text("初回料金プラン", 134, spacing=4, tone="red")
+t, m = _lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
 put(L1, G1, t, W / 2, 556, m)
 ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
 for i in range(0, 900 * SS, 2):
@@ -435,7 +443,7 @@ cards = [(743, 146), (909, 146), (1093, 182)]
 for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
     Lc, Gc = new_layer()
     accent = badge is not None
-    pl, pm, pad = plaque(cw, ch, notch=28, fill_alpha=205 if accent else 185, accent=accent)
+    pl, pm, pad = plaque(cw, ch, notch=28, fill_alpha=205 if accent else 185, accent=accent, see_through=(16, 140))
     put(Lc, Gc, pl, W / 2, cy, pm)
     left = W / 2 - cw / 2
     # duration medallion

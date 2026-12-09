@@ -135,7 +135,7 @@ def build_B():
     layers = []
     L, G = new_layer()
     header_select(L, G, 445, 56)
-    t, m = lux_text("初回料金プラン", 134, spacing=4, tone="red")
+    t, m = lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
     put(L, G, t, W / 2, 560, m)
     layers.append((L, G, 0.15))
     bw, bh, gap = 316, 480, 18
@@ -256,6 +256,7 @@ def build_D():
     layers.append((L, G, 1.2))
     return layers
 
+BALANCED = {"B"}   # centred between the logo and "#ミナミの中心地"
 BUILDERS = {"A": build_A, "B": build_B, "C": build_C, "D": build_D}
 NAMES = {"A": "gold_filigree", "B": "red_boxes", "C": "gold_brush", "D": "ruby_crystal"}
 
@@ -268,6 +269,8 @@ if __name__ == "__main__":
     os.makedirs(outdir, exist_ok=True)
     for k in which:
         layers = BUILDERS[k]()
+        if k in BALANCED:
+            layers = balance_layers(layers)
         name = f"lox_first_price_{k}_{NAMES[k]}"
         if prev:
             render(layers, bg, f"{outdir}/{name}.png", preview=100)

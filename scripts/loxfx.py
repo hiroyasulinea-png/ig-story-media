@@ -1,7 +1,7 @@
 """Shared LOX-style text / ornament effects and the video compositor."""
 import sys, math, subprocess, os
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps, ImageChops
 
 S = os.path.dirname(os.path.abspath(__file__))
 W, H, FPS, DUR = 1080, 1920, 24, 10.0
@@ -163,7 +163,7 @@ def frame_shape(w, h, notch, radius=0):
         d.ellipse((cx - n, cy - n, cx + n, cy + n), fill=0)
     return m
 
-def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
+def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False, see_through=None):
     """Dark translucent plaque with gold double border & corner scrolls. Returns RGBA, gold mask."""
     pad = 30
     Wp, Hp = w + pad * 2, h + pad * 2
@@ -174,10 +174,18 @@ def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
     dist = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
     base = np.stack([60 - 35 * dist, 36 - 24 * dist, 18 - 12 * dist], -1).clip(0, 255)
     body = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA")
-    body.putalpha(shape.point(lambda v: int(v * fill_alpha / 255)))
+    if see_through:   # (centre_alpha, edge_alpha): clear in the middle, denser toward the frame
+        ca, ea = see_through
+        av = ca + (ea - ca) * np.clip(dist - 0.35, 0, 1)
+        body.putalpha(Image.fromarray((np.asarray(shape, np.float32) / 255 * av).clip(0, 255).astype(np.uint8)))
+    else:
+        body.putalpha(shape.point(lambda v: int(v * fill_alpha / 255)))
     # soft outer shadow
     shm = Image.new("L", (Wp, Hp), 0); shm.paste(shape, (pad, pad))
-    shl = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); shl.putalpha(shm.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6)))
+    shb = shm.filter(ImageFilter.GaussianBlur(14)).point(lambda v: int(v * 0.6))
+    if see_through:   # keep the shadow outside the plaque so the inside stays see-through
+        shb = ImageChops.subtract(shb, shm)
+    shl = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); shl.putalpha(shb)
     out = Image.alpha_composite(out, shl)
     tmp = Image.new("RGBA", (Wp, Hp), (0, 0, 0, 0)); tmp.paste(body, (pad, pad))
     out = Image.alpha_composite(out, tmp)
@@ -320,7 +328,7 @@ def ornate_text(txt, size, spacing=0, sc=2, fpath=None, features=None, fat_k=0.0
 # ---------------------------------------------------------------- luxe title lettering (like the sample's 初回料金 / 160坪豪華内装)
 FZEN = f"{S}/fonts/zenold900.ttf"
 
-def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None, tone="gold"):
+def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None, tone="gold", depth=0, bevel=False):
     """Heavy high-contrast Mincho, white→champagne-gold fill with gold-leaf mottling,
     thin warm edge, soft shadow and orange glow. Returns (RGBA, mask)."""
     f = font(fpath or FZEN, size * sc)
@@ -359,6 +367,16 @@ def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None, tone
     edge_in = np.asarray(M.filter(ImageFilter.MinFilter(3 * sc + 1)).filter(ImageFilter.GaussianBlur(2 * sc)), np.float32) / 255
     ed = np.clip(Mf - edge_in, 0, 1)[..., None]
     col = col * (1 - ed * 0.7) + edge_c * ed * 0.7
+    if bevel:   # rounded bevel from the distance field: lit top-left, shaded bottom-right
+        from scipy import ndimage as _ndi
+        dist = _ndi.distance_transform_edt(Mf > 0.5).astype(np.float32)
+        bw_ = max(2.0, size * 0.045 * sc)
+        hgt = np.clip(dist / bw_, 0, 1)
+        hgt = _ndi.gaussian_filter(hgt, 0.8 * sc)
+        gy, gx = np.gradient(hgt)
+        lam = (-gx - gy) * bw_ * 0.75            # light from top-left
+        lam = np.clip(lam, -1, 1)[..., None]
+        col = np.where(lam > 0, col + (np.array([255, 236, 220], np.float32) - col) * lam * 0.75, col * (1 + lam * 0.55))
     # bevel: light from top-left, dark bottom-right
     sh = np.roll(np.roll(Mf, 2 * sc, 0), 2 * sc, 1)
     hi = np.clip(Mf - sh, 0, 1)[..., None]
@@ -372,6 +390,21 @@ def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None, tone
     sl = Image.new("RGBA", (w2, h2), (40, 10, 0, 0)); sl.putalpha(shd.point(lambda v: int(v * 0.85)))
     sl = sl.transform(sl.size, Image.AFFINE, (1, 0, -2 * sc, 0, 1, -4 * sc))
     out = Image.alpha_composite(out, sl)
+    if depth:   # extruded side: stacked copies down-right, dark crimson → deep shadow, gold outer edge
+        D = depth * sc
+        ext = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
+        side_m = Image.new("L", (w2, h2), 0)
+        for k in range(D, 0, -1):
+            sm = ImageChops.offset(M, int(round(k * 0.35)), k)
+            side_m = ImageChops.lighter(side_m, sm)
+            f_ = k / D
+            c = (int(150 - 95 * f_), int(18 - 14 * f_), int(20 - 14 * f_))
+            lay = Image.new("RGBA", (w2, h2), c + (0,)); lay.putalpha(sm)
+            ext = Image.alpha_composite(ext, lay)
+        edge = side_m.filter(ImageFilter.MaxFilter(2 * sc + 1))
+        el = Image.new("RGBA", (w2, h2), (196, 138, 52, 0)); el.putalpha(edge)
+        out = Image.alpha_composite(out, el)
+        out = Image.alpha_composite(out, ext)
     rim = M.filter(ImageFilter.MaxFilter(2 * sc + 1))
     rl = Image.new("RGBA", (w2, h2), rim_c + (0,)); rl.putalpha(rim)
     out = Image.alpha_composite(out, rl)
@@ -638,6 +671,24 @@ def _over(dst, src):
     oa = sa + da * (1 - sa)
     rgb = (src[..., :3] * sa + dst[..., :3] * da * (1 - sa)) / np.maximum(oa, 1e-6)
     return np.concatenate([rgb, oa], -1)
+
+# Fixed elements of the LOX background (11_bg_minami_center_story.mp4): logo bottom / "#ミナミの中心地" top.
+BG_LOGO_BOTTOM, BG_FOOTER_TOP = 396, 1531
+
+def balance_layers(layers, top_ref=BG_LOGO_BOTTOM, bottom_ref=BG_FOOTER_TOP):
+    """Shift all layers vertically so the gap logo→content equals the gap content→footer."""
+    acc = None
+    for L, _, _ in layers:
+        a = np.asarray(L)[..., 3] > 128
+        acc = a if acc is None else (acc | a)
+    rows = np.where(acc.any(1))[0]
+    top, bot = rows.min(), rows.max()
+    dy = int(round(((bottom_ref - bot) - (top - top_ref)) / 2))
+    out = []
+    for L, G, t0 in layers:
+        out.append((ImageChops.offset(L, 0, dy), ImageChops.offset(G, 0, dy), t0))
+    print(f"balance: content {top}-{bot}, shift {dy:+d}px → gaps {top + dy - top_ref} / {bottom_ref - bot - dy}")
+    return out
 
 def render(layers, bg_path, out_path, preview=None, darken=dark_layer, dur=DUR, shimmer=True, animate=True):
     """layers: list of (RGBA full-frame, gold mask L, appear_time). preview: frame index → write PNG over still bg."""
