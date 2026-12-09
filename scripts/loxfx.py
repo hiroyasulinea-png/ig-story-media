@@ -521,25 +521,58 @@ def brush_text(txt, size, palette="gold", fpath=None, spacing=0, sc=2, fat_k=0.0
     col = col * (1 - lo_m * 0.5)
     return _finish(M, col, sc, glow_rgb=glow_rgb, glow=22, glow_k=0.9, outline=outline, outline_w=2)
 
-def red_box(w, h, header_h=0):
-    """Deep red box with a gold double frame (as in the recruit reference)."""
-    pad = 24
+def red_box(w, h, header_h=0, alpha=235, ornate=False):
+    """Red box with a gold double frame (recruit reference).
+    alpha < 235 lets the background show through; ornate adds corner brackets,
+    edge-centre jewels and a jewel-toned header band. Ornaments stay in the frame
+    margin (never under the centred text)."""
+    pad = 34
     W2, H2 = w + 2 * pad, h + 2 * pad
     out = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
-    sh = Image.new("L", (W2, H2), 0); ImageDraw.Draw(sh).rectangle((pad, pad, pad + w, pad + h), fill=200)
+    sh = Image.new("L", (W2, H2), 0); ImageDraw.Draw(sh).rectangle((pad, pad, pad + w, pad + h), fill=170 if ornate else 200)
     sl = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); sl.putalpha(sh.filter(ImageFilter.GaussianBlur(12)))
     out = Image.alpha_composite(out, sl)
     yy, xx = np.mgrid[0:h, 0:w]
     dist = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h * 0.4) / (h * 0.7)) ** 2)
-    base = np.stack([150 - 70 * dist, 14 - 10 * dist, 12 - 8 * dist], -1).clip(0, 255)
-    body = Image.fromarray(base.astype(np.uint8), "RGB").convert("RGBA"); body.putalpha(235)
+    base = np.stack([150 - 70 * dist, 14 - 10 * dist, 12 - 8 * dist], -1)
+    a = np.full((h, w), float(alpha))
+    if ornate:
+        # vignette: clearer in the middle, denser toward the frame
+        a = alpha + (200 - alpha) * np.clip(dist - 0.35, 0, 1)
+        if header_h:
+            band = yy < header_h
+            hb = np.stack([110 + 60 * (1 - yy / header_h), 6 + 10 * (1 - yy / header_h), 14 + 10 * (1 - yy / header_h)], -1)
+            base = np.where(band[..., None], hb, base)
+            a = np.where(band, 225, a)
+    body = Image.fromarray(np.dstack([base.clip(0, 255), a.clip(0, 255)]).astype(np.uint8), "RGBA")
     out.alpha_composite(body, (pad, pad))
     bm = Image.new("L", (W2 * SS, H2 * SS), 0); d = ImageDraw.Draw(bm)
-    d.rectangle(((pad + 3) * SS, (pad + 3) * SS, (pad + w - 3) * SS, (pad + h - 3) * SS), outline=255, width=int(4 * SS))
-    d.rectangle(((pad + 11) * SS, (pad + 11) * SS, (pad + w - 11) * SS, (pad + h - 11) * SS), outline=255, width=int(1.5 * SS))
+    P = lambda v: v * SS
+    d.rectangle((P(pad + 3), P(pad + 3), P(pad + w - 3), P(pad + h - 3)), outline=255, width=int(4 * SS))
+    d.rectangle((P(pad + 11), P(pad + 11), P(pad + w - 11), P(pad + h - 11)), outline=255, width=int(1.5 * SS))
     if header_h:
-        y = (pad + header_h) * SS
-        d.line([((pad + 11) * SS, y), ((pad + w - 11) * SS, y)], fill=255, width=int(1.5 * SS))
+        y = P(pad + header_h)
+        d.line([(P(pad + 11), y), (P(pad + w - 11), y)], fill=255, width=int(1.5 * SS))
+        if ornate:
+            d.line([(P(pad + 11), y + P(6)), (P(pad + w - 11), y + P(6))], fill=255, width=int(1 * SS))
+    if ornate:
+        # corner brackets just inside the inner frame
+        for sx, sy, cx, cy in [(1, 1, pad, pad), (-1, 1, pad + w, pad), (1, -1, pad, pad + h), (-1, -1, pad + w, pad + h)]:
+            ix, iy = cx + sx * 18, cy + sy * 18
+            d.line([(P(ix), P(iy)), (P(ix + sx * 24), P(iy))], fill=255, width=int(2 * SS))
+            d.line([(P(ix), P(iy)), (P(ix), P(iy + sy * 24))], fill=255, width=int(2 * SS))
+            k = 5
+            d.polygon([(P(ix - k), P(iy)), (P(ix), P(iy - k)), (P(ix + k), P(iy)), (P(ix), P(iy + k))], fill=255)
+            # outer corner jewel
+            k = 7
+            d.polygon([(P(cx - k), P(cy)), (P(cx), P(cy - k)), (P(cx + k), P(cy)), (P(cx), P(cy + k))], fill=255)
+        # edge-centre jewels with curls that point outward (away from the text)
+        for ey, sgn in [(pad, -1), (pad + h, 1)]:
+            cx = pad + w / 2
+            d.polygon([(P(cx - 14), P(ey)), (P(cx), P(ey + sgn * 12)), (P(cx + 14), P(ey)), (P(cx), P(ey - sgn * 12))], fill=255)
+            for sd in (-1, 1):
+                pts = spiral(P(cx + sd * 34), P(ey + sgn * 9), P(11), 1.0, sd * sgn, math.pi / 2 * -sgn)
+                d.line(pts, fill=255, width=int(1.8 * SS), joint="curve")
     bm = bm.resize((W2, H2), Image.LANCZOS)
     out = Image.alpha_composite(out, metal_layer(bm, 6))
     return out, bm

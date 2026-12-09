@@ -120,43 +120,55 @@ def build_A():
     return layers
 
 # ---------------------------------------------------------------- B: 赤×金のボックス（求人の見本）
+def short_rule(width=190):
+    """Small centred gold rule with a jewel — used between price and designation."""
+    m = Image.new("L", (width * SS, 16 * SS), 0); d = ImageDraw.Draw(m)
+    y = 8 * SS; c = width * SS / 2
+    d.line([(0, y), (c - 14 * SS, y)], fill=255, width=int(1.4 * SS))
+    d.line([(c + 14 * SS, y), (width * SS, y)], fill=255, width=int(1.4 * SS))
+    d.polygon([(c - 9 * SS, y), (c, y - 6 * SS), (c + 9 * SS, y), (c, y + 6 * SS)], fill=255)
+    return metal_layer(m.resize((width, 16), Image.LANCZOS), 3)
+
 def build_B():
     layers = []
     L, G = new_layer()
     header_select(L, G, 445, 56)
-    t, m = brush_text("初回料金プラン", 150, "red", fat_k=0.02)
-    put(L, G, t, W / 2, 560)
+    t, m = facet_text("初回料金プラン", FZEN, 132, "ruby", spacing=2)
+    put(L, G, t, W / 2, 560, m)
     layers.append((L, G, 0.15))
-    bw, bh, gap = 316, 452, 18
+    bw, bh, gap = 316, 480, 18
     x0 = W / 2 - (3 * bw + 2 * gap) / 2
-    top = 680
+    top = 668
     for i, (mn, pr, sub, badge) in enumerate(PLANS):
         L, G = new_layer()
         cx = x0 + bw / 2 + i * (bw + gap)
-        box, bm = red_box(bw, bh, header_h=92)
+        box, bm = red_box(bw, bh, header_h=96, alpha=40, ornate=True)
         put(L, G, box, cx, top + bh / 2, bm)
         t, m = lux_text(f"{mn}分", 62)
         put(L, G, t, cx, top + 50, m)
         t, _ = fancy_text("FIRST VISIT", font(FCIN, 22), style="cream", stroke=0, glow=0, spacing=4)
-        put(L, G, t, cx, top + 128)
-        price(L, G, cx, top + 250, pr, 84 if len(pr) < 6 else 66, kind="lux", yen_size=42, anchor="center")
-        t, _ = white(sub.replace("パネル", "パネル\n").split("\n")[0], 34, stroke=3)
-        put(L, G, t, cx, top + 312)
-        t, _ = white(sub.replace("パネル", ""), 40, stroke=3)
-        put(L, G, t, cx, top + 360)
+        put(L, G, t, cx, top + 136)
+        price(L, G, cx, None, pr, 76 if len(pr) < 6 else 62, kind="facet", yen_size=40, anchor="center", center_y=top + 218)
+        put(L, G, short_rule(), cx, top + 284)
+        t, _ = white("パネル", 34, stroke=3)
+        put(L, G, t, cx, top + 320)
+        t, _ = white(sub.replace("パネル", ""), 42, stroke=3)
+        put(L, G, t, cx, top + 366)
         if badge:
-            rl = ribbon(None, 270, 56); put(L, G, rl, cx, top + 418)
-            t, _ = fancy_text(badge, font(F800, 34), style="yellow", stroke=4, glow=8)
-            put(L, G, t, cx, top + 416)
+            rl = ribbon(None, 230, 52); put(L, G, rl, cx, top + 424)
+            t, _ = fancy_text(badge, font(F800, 31), style="yellow", stroke=4, glow=8)
+            put(L, G, t, cx, top + 422)
         layers.append((L, G, 0.45 + i * 0.25))
     L, G = new_layer()
-    t, _ = fancy_text("CHOOSE YOUR FIRST PLAN", font(FCIN, 30), style="cream", stroke=0, glow=8, spacing=10)
-    put(L, G, t, W / 2, 1180)
-    line_search(L, G, 1252)
-    t, _ = white(LINE_REST, 36, stroke=3); put(L, G, t, W / 2, 1322)
-    t, _ = white(LINE_TAIL, 36, stroke=3); put(L, G, t, W / 2, 1368)
-    t, m = lux_text(DRINK, 46)
-    put(L, G, t, W / 2, 1440, m)
+    t, m = facet_text(DRINK, FZEN, 44, "deepgold", glow=6, glow_k=0.5, sparkle=False, ridge_k=0.5)
+    put(L, G, t, W / 2, 1200, m)
+    layers.append((L, G, 1.0))
+    L, G = new_layer()
+    t, _ = fancy_text("CHOOSE YOUR FIRST PLAN", font(FCIN, 28), style="cream", stroke=0, glow=8, spacing=10)
+    put(L, G, t, W / 2, 1258)
+    line_search(L, G, 1322)
+    t, _ = white(LINE_REST, 36, stroke=3); put(L, G, t, W / 2, 1395)
+    t, _ = white(LINE_TAIL, 36, stroke=3); put(L, G, t, W / 2, 1440)
     layers.append((L, G, 1.2))
     return layers
 

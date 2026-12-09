@@ -65,7 +65,7 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
   - 動画: `python3 scripts/make_story.py <背景.mp4> <出力.mp4>`
   - 1コマの確認: `python3 scripts/make_story.py <背景の静止画.png> <出力.png> preview <フレーム番号>`
 - フォントは `scripts/fonts/` にある（Shippori Mincho B1、Zen Old Mincho、Cinzel、Playfair Display、Yuji Boku、Potta One。いずれも SIL Open Font License）。
-- `scripts/make_variants.py` — 選べる初回料金プランの4パターン（A 金の唐草数字 / B 赤×金のボックス / C 金の筆文字 / D ルビーのクリスタル）。A〜C は上の「使わないもの」に当たる文字を含むので、作り直すときはその部分を差し替える。
+- `scripts/make_variants.py` — 選べる初回料金プランの4パターン（A 金の唐草数字 / B 赤×金のボックス / C 金の筆文字 / D ルビーのクリスタル）。B はタイトルをルビーのカット面に替え、箱を透ける赤＋金の装飾枠にした改良版（好評）。A・C は上の「使わないもの」に当たる文字を含むので、作り直すときはその部分を差し替える。
   - `python3 scripts/make_variants.py <背景.mp4> media/variants [A B C D]`（`preview` を付けると1コマの PNG）
 - `scripts/loxfx.py` — 共通の文字・飾りの効果（lux_text 白金の明朝、ornate_text 唐草彫刻、facet_text ルビー/金のカット面、brush_text 金箔/赤の筆文字、red_box、search_bar、line_title、plaque）と動画の書き出し（render）。新しい動画や画像はこれを使って作る。
 - 書き出したものは `media/` に置く。
