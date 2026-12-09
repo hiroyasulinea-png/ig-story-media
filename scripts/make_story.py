@@ -395,7 +395,8 @@ t, m = fancy_text("選べる", font(F800, 62), style="white", stroke=5, glow=14,
 put(L1, G1, t, W / 2, 452)
 put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
 put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
-t, m = lux_text("初回料金プラン", 134, spacing=4)
+from loxfx import facet_text as _facet_text  # ruby lettering shared with pattern D
+t, m = _facet_text("初回料金プラン", FZEN, 132, "ruby", spacing=2)
 put(L1, G1, t, W / 2, 556, m)
 ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
 for i in range(0, 900 * SS, 2):
