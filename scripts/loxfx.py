@@ -320,7 +320,7 @@ def ornate_text(txt, size, spacing=0, sc=2, fpath=None, features=None, fat_k=0.0
 # ---------------------------------------------------------------- luxe title lettering (like the sample's 初回料金 / 160坪豪華内装)
 FZEN = f"{S}/fonts/zenold900.ttf"
 
-def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None):
+def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None, tone="gold"):
     """Heavy high-contrast Mincho, white→champagne-gold fill with gold-leaf mottling,
     thin warm edge, soft shadow and orange glow. Returns (RGBA, mask)."""
     f = font(fpath or FZEN, size * sc)
@@ -340,32 +340,40 @@ def lux_text(txt, size, spacing=0, sc=2, seed=3, fpath=None, features=None):
     # local vertical position inside the glyph band
     top, bot = pad, h2 - pad
     t = np.clip((np.arange(h2) - top) / max(1, bot - top), 0, 1)[:, None]
-    white = np.array([255, 253, 246], np.float32)
-    cream = np.array([250, 236, 205], np.float32)
-    gold = np.array([214, 168, 92], np.float32)
+    if tone == "red":   # same lettering, ruby-red body with a gold inner edge (no sparkle dots)
+        white = np.array([255, 92, 86], np.float32)
+        cream = np.array([196, 10, 28], np.float32)
+        gold = np.array([118, 0, 14], np.float32)
+        edge_c = np.array([236, 178, 84], np.float32); glow_c = (255, 60, 20); rim_c = (84, 26, 4); hi_k = 0.55
+    else:
+        white = np.array([255, 253, 246], np.float32)
+        cream = np.array([250, 236, 205], np.float32)
+        gold = np.array([214, 168, 92], np.float32)
+        edge_c = np.array([170, 112, 40], np.float32); glow_c = (255, 140, 30); rim_c = (120, 64, 14); hi_k = 0.9
     base = white * (1 - t[..., None]) + cream * t[..., None]
     base = np.broadcast_to(base, (h2, w2, 3)).copy()
     leaf = (n ** 2.2)[..., None]
-    col = base * (1 - leaf * 0.55) + gold * leaf * 0.55
+    lk = 0.28 if tone == "red" else 0.55
+    col = base * (1 - leaf * lk) + gold * leaf * lk
     # warm gold toward glyph edges (inner edge shading)
     edge_in = np.asarray(M.filter(ImageFilter.MinFilter(3 * sc + 1)).filter(ImageFilter.GaussianBlur(2 * sc)), np.float32) / 255
     ed = np.clip(Mf - edge_in, 0, 1)[..., None]
-    col = col * (1 - ed * 0.7) + np.array([170, 112, 40], np.float32) * ed * 0.7
+    col = col * (1 - ed * 0.7) + edge_c * ed * 0.7
     # bevel: light from top-left, dark bottom-right
     sh = np.roll(np.roll(Mf, 2 * sc, 0), 2 * sc, 1)
     hi = np.clip(Mf - sh, 0, 1)[..., None]
-    col = col + (255 - col) * hi * 0.9
+    col = col + (255 - col) * hi * hi_k
     glyph = Image.fromarray(np.dstack([col.clip(0, 255), Mf * 255]).astype(np.uint8), "RGBA")
     out = Image.new("RGBA", (w2, h2), (0, 0, 0, 0))
     g = M.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(20 * sc))
-    gl = Image.new("RGBA", (w2, h2), (255, 140, 30, 0)); gl.putalpha(g.point(lambda v: int(v * 0.95)))
+    gl = Image.new("RGBA", (w2, h2), glow_c + (0,)); gl.putalpha(g.point(lambda v: int(v * 0.95)))
     out = Image.alpha_composite(out, gl)
     shd = M.filter(ImageFilter.MaxFilter(2 * sc + 1)).filter(ImageFilter.GaussianBlur(4 * sc))
     sl = Image.new("RGBA", (w2, h2), (40, 10, 0, 0)); sl.putalpha(shd.point(lambda v: int(v * 0.85)))
     sl = sl.transform(sl.size, Image.AFFINE, (1, 0, -2 * sc, 0, 1, -4 * sc))
     out = Image.alpha_composite(out, sl)
     rim = M.filter(ImageFilter.MaxFilter(2 * sc + 1))
-    rl = Image.new("RGBA", (w2, h2), (120, 64, 14, 0)); rl.putalpha(rim)
+    rl = Image.new("RGBA", (w2, h2), rim_c + (0,)); rl.putalpha(rim)
     out = Image.alpha_composite(out, rl)
     out = Image.alpha_composite(out, glyph)
     return out.resize((w2 // sc, h2 // sc), Image.LANCZOS), M.resize((w2 // sc, h2 // sc), Image.LANCZOS)
@@ -521,7 +529,7 @@ def brush_text(txt, size, palette="gold", fpath=None, spacing=0, sc=2, fat_k=0.0
     col = col * (1 - lo_m * 0.5)
     return _finish(M, col, sc, glow_rgb=glow_rgb, glow=22, glow_k=0.9, outline=outline, outline_w=2)
 
-def red_box(w, h, header_h=0, alpha=235, ornate=False):
+def red_box(w, h, header_h=0, alpha=235, ornate=False, edge_alpha=200):
     """Red box with a gold double frame (recruit reference).
     alpha < 235 lets the background show through; ornate adds corner brackets,
     edge-centre jewels and a jewel-toned header band. Ornaments stay in the frame
@@ -538,7 +546,7 @@ def red_box(w, h, header_h=0, alpha=235, ornate=False):
     a = np.full((h, w), float(alpha))
     if ornate:
         # vignette: clearer in the middle, denser toward the frame
-        a = alpha + (200 - alpha) * np.clip(dist - 0.35, 0, 1)
+        a = alpha + (edge_alpha - alpha) * np.clip(dist - 0.35, 0, 1)
         if header_h:
             band = yy < header_h
             hb = np.stack([110 + 60 * (1 - yy / header_h), 6 + 10 * (1 - yy / header_h), 14 + 10 * (1 - yy / header_h)], -1)

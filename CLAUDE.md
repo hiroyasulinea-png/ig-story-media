@@ -39,6 +39,11 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
 - **筆文字のタイトル（`brush_text`、Yuji Boku / Potta One）は原則使わない。** パターンB・C の「初回料金プラン」が高級感・豪華さと合わなかったため。ユーザーが「頭が悪そうな感じ」「可愛い感じ」など、くだけた雰囲気をはっきり求めたときだけ使ってよい。
 - 好評だったのはパターンD（ルビーのカット面のタイトル＋金のカット面の料金＋金の二重枠の板）。迷ったらこれを基準にする。
 
+- **タイトル（初回料金プランなど）の赤文字** は `lux_text(..., tone="red")`（金文字と同じ極太明朝を赤にしたもの）を使う。`facet_text` の ruby はタイトルに白い点々（きらめき）が出るので使わない。
+
+### 店舗情報
+- 初回のLINE: 検索窓には「初回優先LINE@675puvrr」、その下は「こちらからご予約いただくと／スムーズなご案内が可能です」。
+
 ### 部品
 - 枠: 暗い半透明の板（角は内側に丸くえぐれた形）に金の二重線、角に渦巻きの飾り。または赤地に金枠の四角いボックス。
 - 区切り: 「—— テキスト ——」の金や赤の細線、中央にひし形。
@@ -66,6 +71,6 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
   - 1コマの確認: `python3 scripts/make_story.py <背景の静止画.png> <出力.png> preview <フレーム番号>`
 - フォントは `scripts/fonts/` にある（Shippori Mincho B1、Zen Old Mincho、Cinzel、Playfair Display、Yuji Boku、Potta One。いずれも SIL Open Font License）。
 - `scripts/make_variants.py` — 選べる初回料金プランの4パターン（A 金の唐草数字 / B 赤×金のボックス / C 金の筆文字 / D ルビーのクリスタル）。B はタイトルをルビーのカット面に替え、箱を透ける赤＋金の装飾枠にした改良版（好評）。A・C は上の「使わないもの」に当たる文字を含むので、作り直すときはその部分を差し替える。
-  - `python3 scripts/make_variants.py <背景.mp4> media/variants [A B C D]`（`preview` を付けると1コマの PNG）
+  - `python3 scripts/make_variants.py <背景.mp4> media/variants [A B C D]`（`preview` を付けると1コマの PNG、`still` を付けると静止画版。静止画版は背景の最後のコマを PNG で渡す）
 - `scripts/loxfx.py` — 共通の文字・飾りの効果（lux_text 白金の明朝、ornate_text 唐草彫刻、facet_text ルビー/金のカット面、brush_text 金箔/赤の筆文字、red_box、search_bar、line_title、plaque）と動画の書き出し（render）。新しい動画や画像はこれを使って作る。
 - 書き出したものは `media/` に置く。

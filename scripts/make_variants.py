@@ -3,6 +3,7 @@
 usage:
   python3 make_variants.py <背景.mp4> <出力フォルダ> [A B C D]          # 動画
   python3 make_variants.py <背景.png> <出力フォルダ> preview [A B C D]  # 1コマ確認
+  python3 make_variants.py <背景.png> <出力フォルダ> still [A B C D]    # 静止画版（PNG）
 """
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +17,7 @@ PLANS = [  # (分, 料金, 指名, バッジ)
 LINE_HEAD = "LINE初回優先受付窓口"
 LINE_REST = "から事前にご予約いただくと"
 LINE_TAIL = "スムーズなご案内が可能です"
+LINE_ID = "初回優先LINE@675puvrr"
 DRINK = "60分間 缶＆ソフトドリンク、鏡月飲み放題"
 
 def digit_bottom(txt, fpath, size, pad, features=None):
@@ -80,10 +82,10 @@ def line_banner(L, G, txt, size, cy, width=980, style="lux"):
     img, lm = line_title(t, width)
     put(L, G, img, W / 2, cy)
 
-def line_search(L, G, cy, w=900, h=74):
+def line_search(L, G, cy, w=900, h=74, text=None):
     bar, bm, tile = search_bar(w, h)
     put(L, G, bar, W / 2, cy, bm)
-    t, _ = fancy_text(LINE_HEAD, font(F800, 42), style="lime", stroke=0, glow=10, glow_rgb=(120, 255, 60), shadow=False)
+    t, _ = fancy_text(text or LINE_HEAD, font(F800, 42), style="lime", stroke=0, glow=10, glow_rgb=(120, 255, 60), shadow=False)
     put(L, G, t, W / 2 + tile / 2, cy)
 
 def header_select(L, G, cy, size=60):
@@ -133,7 +135,7 @@ def build_B():
     layers = []
     L, G = new_layer()
     header_select(L, G, 445, 56)
-    t, m = facet_text("初回料金プラン", FZEN, 132, "ruby", spacing=2)
+    t, m = lux_text("初回料金プラン", 134, spacing=4, tone="red")
     put(L, G, t, W / 2, 560, m)
     layers.append((L, G, 0.15))
     bw, bh, gap = 316, 480, 18
@@ -142,7 +144,7 @@ def build_B():
     for i, (mn, pr, sub, badge) in enumerate(PLANS):
         L, G = new_layer()
         cx = x0 + bw / 2 + i * (bw + gap)
-        box, bm = red_box(bw, bh, header_h=96, alpha=40, ornate=True)
+        box, bm = red_box(bw, bh, header_h=96, alpha=12, ornate=True, edge_alpha=130)
         put(L, G, box, cx, top + bh / 2, bm)
         t, m = lux_text(f"{mn}分", 62)
         put(L, G, t, cx, top + 50, m)
@@ -166,8 +168,8 @@ def build_B():
     L, G = new_layer()
     t, _ = fancy_text("CHOOSE YOUR FIRST PLAN", font(FCIN, 28), style="cream", stroke=0, glow=8, spacing=10)
     put(L, G, t, W / 2, 1258)
-    line_search(L, G, 1322)
-    t, _ = white(LINE_REST, 36, stroke=3); put(L, G, t, W / 2, 1395)
+    line_search(L, G, 1322, text=LINE_ID)
+    t, _ = white("こちらからご予約いただくと", 36, stroke=3); put(L, G, t, W / 2, 1395)
     t, _ = white(LINE_TAIL, 36, stroke=3); put(L, G, t, W / 2, 1440)
     layers.append((L, G, 1.2))
     return layers
@@ -260,7 +262,8 @@ NAMES = {"A": "gold_filigree", "B": "red_boxes", "C": "gold_brush", "D": "ruby_c
 if __name__ == "__main__":
     bg, outdir = sys.argv[1], sys.argv[2]
     prev = len(sys.argv) > 3 and sys.argv[3] == "preview"
-    which = sys.argv[4:] if prev else sys.argv[3:]
+    still = len(sys.argv) > 3 and sys.argv[3] == "still"
+    which = sys.argv[4:] if (prev or still) else sys.argv[3:]
     which = which or list(BUILDERS)
     os.makedirs(outdir, exist_ok=True)
     for k in which:
@@ -268,5 +271,7 @@ if __name__ == "__main__":
         name = f"lox_first_price_{k}_{NAMES[k]}"
         if prev:
             render(layers, bg, f"{outdir}/{name}.png", preview=100)
+        elif still:   # 静止画版: last frame of the background, no shimmer
+            render(layers, bg, f"{outdir}/{name}_still.png", preview=int(DUR * FPS) - 1, shimmer=False)
         else:
             render(layers, bg, f"{outdir}/{name}.mp4")
