@@ -25,20 +25,23 @@ def digit_bottom(txt, fpath, size, pad, features=None):
     _, _, _, b0 = f.getbbox("0", features=features)
     return pad + (b0 - t) + 2
 
-def price(L, G, x, bottom, num, num_size, kind="lux", yen_size=None, anchor="left"):
+def price(L, G, x, bottom, num, num_size, kind="lux", yen_size=None, anchor="left", center_y=None):
     """Draw 1,000円 with 円 sitting on the digits' baseline. x = left edge (or centre if anchor='center')."""
     yen_size = yen_size or int(num_size * 0.55)
     if kind == "ornate":
         nt, nm = ornate_text(num, num_size, fpath=FPLAY, features=LNUM, fat_k=0.0, cell_k=0.11); npad = 40; nf = FPLAY
     elif kind == "facet":
-        nt, nm = facet_text(num, FPLAY, num_size, "gold", features=LNUM); npad = 40; nf = FPLAY
+        nt, nm = facet_text(num, FPLAY, num_size, "deepgold", features=LNUM, glow=5, glow_k=0.45, sparkle=False, ridge_k=0.5); npad = 40; nf = FPLAY
     else:
         nt, nm = lux_text(num, num_size, fpath=FPLAY, features=LNUM); npad = 36; nf = FPLAY
     if kind == "facet":
-        yt, ym = facet_text("円", FZEN, yen_size, "gold"); ypad = 40
+        yt, ym = facet_text("円", FZEN, yen_size, "deepgold", glow=5, glow_k=0.45, sparkle=False, ridge_k=0.5); ypad = 40
     else:
         yt, ym = lux_text("円", yen_size); ypad = 36
     nb = digit_bottom(num, nf, num_size, npad, LNUM)
+    if center_y is not None:   # centre the digits (not the hanging comma) on center_y
+        f0 = font(nf, num_size); _, t0, _, b0 = f0.getbbox("0", features=LNUM)
+        bottom = center_y + (b0 - t0) / 2
     nw = nt.width - 2 * npad; yw = yt.width - 2 * ypad
     total = nw + 8 + yw
     x0 = x - total / 2 if anchor == "center" else x
@@ -214,7 +217,7 @@ def build_D():
         pl, pm, pad = plaque(950, ch, notch=28, fill_alpha=200, accent=bool(badge))
         put(L, G, pl, W / 2, cy, pm)
         minutes(L, G, 160, cy, mn, D=118, inner=(150, 10, 25))
-        price(L, G, 250, cy + 44, pr, 104 if len(pr) < 6 else 92, kind="facet", yen_size=58)
+        price(L, G, 250, None, pr, 104 if len(pr) < 6 else 92, kind="facet", yen_size=58, center_y=cy)
         t, _ = white(sub, 38, stroke=4)
         if badge:
             put(L, G, t, 860, cy - 34)

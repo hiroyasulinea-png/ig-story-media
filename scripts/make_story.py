@@ -1,6 +1,6 @@
 import sys, math, subprocess, os
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 
 S = os.path.dirname(os.path.abspath(__file__))
 BG = sys.argv[1]
@@ -107,9 +107,9 @@ def spiral(cx, cy, r0, turns, direction, start_ang):
 
 def flourish(w, h, flip=False):
     """Scroll flourish pointing to the right edge (toward text) — used beside headings."""
-    img = Image.new("L", (w * SS, h * SS), 0)
+    img = Image.new("L", (w * SS, 2 * h * SS), 0)   # double height: curls rise well above the stem
     d = ImageDraw.Draw(img)
-    cy = h * SS / 2
+    cy = h * SS
     L = w * SS
     lw = int(2.2 * SS)
     # main tapering line
@@ -133,10 +133,10 @@ def flourish(w, h, flip=False):
     tx = L * 0.97
     d.polygon([(tx - 9 * SS, cy), (tx, cy - 7 * SS), (tx + 9 * SS, cy), (tx, cy + 7 * SS)], fill=255)
     d.ellipse((4 * SS - 5 * SS, cy - 5 * SS, 4 * SS + 5 * SS, cy + 5 * SS), fill=255)
-    img = img.resize((w, h), Image.LANCZOS)
+    img = img.resize((w, 2 * h), Image.LANCZOS)
     if flip:
         img = img.transpose(Image.FLIP_LEFT_RIGHT)
-    return img
+    return ImageOps.expand(img, border=16, fill=0)   # room for the glow
 
 def metal_layer(mask, glow=8):
     """Turn an L mask into a gold ornament RGBA with dark edge and glow."""
@@ -201,12 +201,12 @@ def plaque(w, h, notch=40, fill_alpha=190, border_style="double", accent=False):
     notched_outline(12, 1.6)
     # corner scrolls
     for sx, sy, cx, cy in [(1, 1, pad, pad), (-1, 1, pad + w, pad), (1, -1, pad, pad + h), (-1, -1, pad + w, pad + h)]:
-        r = notch * 0.55 * SS
-        ox, oy = cx * SS + sx * (notch + 22) * SS, cy * SS + sy * (notch + 22) * SS
+        # inside the concave corner cut-out (outside the panel body), so it never overlaps text
+        r = notch * 0.28 * SS
+        ox, oy = cx * SS + sx * notch * 0.42 * SS, cy * SS + sy * notch * 0.42 * SS
         pts = spiral(ox, oy, r, 1.2, sx * sy, math.atan2(-sy, -sx))
-        d.line(pts, fill=255, width=int(2.4 * SS), joint="curve")
-        d.ellipse((cx * SS + sx * 18 * SS - 6 * SS, cy * SS + sy * 18 * SS - 6 * SS,
-                   cx * SS + sx * 18 * SS + 6 * SS, cy * SS + sy * 18 * SS + 6 * SS), fill=255)
+        d.line(pts, fill=255, width=int(2.2 * SS), joint="curve")
+        d.ellipse((cx * SS - 4 * SS, cy * SS - 4 * SS, cx * SS + 4 * SS, cy * SS + 4 * SS), fill=255)
     # center ornaments on top & bottom edges
     for yy0, sgn in [(pad, -1), (pad + h, 1)]:
         cx = (pad + w / 2) * SS; cyy = yy0 * SS
@@ -454,12 +454,17 @@ for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
     t, m = fancy_text("分", font(F800, 30), style="cream", stroke=3, glow=0)
     put(Lc, Gc, t, medx, cy + 30)
     # price: number + 円 baseline aligned
-    nt, nm, npd = ftext(price, font(F800, 108 if len(price) < 6 else 94), style="gold", stroke=7, glow=16)
+    pfont = font(F800, 108 if len(price) < 6 else 94)
+    nt, nm, npd = ftext(price, pfont, style="gold", stroke=7, glow=16)
     yt, ym, ypd = ftext("円", font(F800, 64), style="gold", stroke=6, glow=12)
     px = left + 178
-    bottom = cy + 42
+    # align on the digits themselves (the comma hangs below the baseline)
+    _, t_all, _, _ = pfont.getbbox(price)
+    _, t0, _, b0 = pfont.getbbox("0")
+    digit_bottom_in_img = npd + 2 + (b0 - t_all)
+    bottom = cy + (b0 - t0) / 2
     nx = px - npd
-    put(Lc, Gc, nt, nx, bottom - (nt.height - npd), nm, center=False)
+    put(Lc, Gc, nt, nx, bottom - digit_bottom_in_img, nm, center=False)
     yx = px + (nt.width - 2 * npd) + 4 - ypd
     put(Lc, Gc, yt, yx, bottom - (yt.height - ypd) + 2, ym, center=False)
     # right column: designation (+ ribbon)
