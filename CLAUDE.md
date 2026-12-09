@@ -42,6 +42,7 @@ CLUB LOX（エルコレ / L's collection）向けの Instagram ストーリー�
 - **タイトル（初回料金プランなど）の赤文字** は `lux_text(..., tone="red", depth=7, bevel=True)`（金文字と同じ極太明朝を赤にして、立体の厚みと面の丸みを付けたもの）を使う。赤一色の平らな文字はのっぺりして見えるので避ける。`facet_text` の ruby はタイトルに白い点々（きらめき）が出るので使わない。
 
 - **採用中のタイトル: G1（金の鏡面・立体）** = `deluxe_title(..., face="gold_chrome", depth=9, glints=...)`。候補一覧は `media/title_options/`（`scripts/title_options.py`）。
+- タイトルの周りでは星（十字の光）がまたたく動きを付ける（`title_sparkles` + `render(..., sparkles=...)`）。星は文字の角や上下の縁に置き、文字の中には置かない。
 - **「選べる」** はパターンDの金のカット面（`select_label()`）にして、金属調のタイトルになじませる。白い明朝の「選べる」は金属調タイトルと合わないので使わない。
 
 ### 店舗情報

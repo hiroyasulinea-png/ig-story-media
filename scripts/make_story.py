@@ -399,7 +399,8 @@ dark_layer = Image.new("RGBA", (W, H), (10, 3, 0, 0)); dark_layer.putalpha(Image
 
 # --- Header
 L1, G1 = new_layer()
-from loxfx import select_label, deluxe_title, balance_layers
+from loxfx import select_label, deluxe_title, balance_layers, glyph_box, title_sparkles, apply_sparkles
+import loxfx
 TITLE = os.environ.get("LOX_TITLE", "red")   # "red" (3D red lux) or "G1" (gold chrome)
 if TITLE == "G1":
     t, m = select_label(66)
@@ -411,11 +412,11 @@ put(L1, G1, metal_layer(flourish(250, 60)), W / 2 - 290, 452)
 put(L1, G1, metal_layer(flourish(250, 60, True)), W / 2 + 290, 452)
 from loxfx import lux_text as _lux_text  # gold-title lettering, recoloured red (no sparkle dots)
 if TITLE == "G1":
-    t, m = deluxe_title("初回料金プラン", 128, face="gold_chrome", rim=0, depth=9, spacing=4,
-                        glints=[(0.02, 0.08, 46), (0.985, 0.1, 38)])
+    t, m = deluxe_title("初回料金プラン", 128, face="gold_chrome", rim=0, depth=9, spacing=4)   # stars are animated
 else:
     t, m = _lux_text("初回料金プラン", 134, spacing=4, tone="red", depth=7, bevel=True)
 put(L1, G1, t, W / 2, 556, m)
+TITLE_BOX = glyph_box(t, W / 2, 556)
 ul = Image.new("L", (900 * SS, 30 * SS), 0); d = ImageDraw.Draw(ul)
 for i in range(0, 900 * SS, 2):
     tt = 1 - abs(i / (900 * SS) - 0.5) * 2
@@ -536,8 +537,11 @@ def ease(x):
     x = min(max(x, 0), 1)
     return 1 - (1 - x) ** 3
 
-if TITLE == "G1":   # centre between the logo and "#ミナミの中心地"
+SPARKLES = ()
+if TITLE == "G1":   # centre between the logo and "#ミナミの中心地", twinkling stars around the title
     layers = balance_layers(layers)
+    _x0, _y0, _x1, _y1 = TITLE_BOX
+    SPARKLES = title_sparkles((_x0, _y0 + loxfx.LAST_SHIFT, _x1, _y1 + loxfx.LAST_SHIFT))
 lay_np = [(np.asarray(L, dtype=np.float32) / 255, np.asarray(G, dtype=np.float32) / 255, t0) for L, G, t0 in layers]
 dark_np = np.asarray(dark_layer, dtype=np.float32) / 255
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -580,6 +584,8 @@ def frame(fi):
         add = (band * gm * 0.75)[..., None]
         acc = acc.copy()
         acc[..., :3] = acc[..., :3] + (1 - acc[..., :3]) * add
+    if SPARKLES:
+        acc = apply_sparkles(acc, t, SPARKLES)
     return (acc * 255).clip(0, 255).astype(np.uint8)
 
 if PREVIEW:

@@ -674,6 +674,7 @@ def _over(dst, src):
 
 # Fixed elements of the LOX background (11_bg_minami_center_story.mp4): logo bottom / "#ミナミの中心地" top.
 BG_LOGO_BOTTOM, BG_FOOTER_TOP = 396, 1531
+LAST_SHIFT = 0
 
 def balance_layers(layers, top_ref=BG_LOGO_BOTTOM, bottom_ref=BG_FOOTER_TOP):
     """Shift all layers vertically so the gap logo→content equals the gap content→footer."""
@@ -688,9 +689,11 @@ def balance_layers(layers, top_ref=BG_LOGO_BOTTOM, bottom_ref=BG_FOOTER_TOP):
     for L, G, t0 in layers:
         out.append((ImageChops.offset(L, 0, dy), ImageChops.offset(G, 0, dy), t0))
     print(f"balance: content {top}-{bot}, shift {dy:+d}px → gaps {top + dy - top_ref} / {bottom_ref - bot - dy}")
+    global LAST_SHIFT
+    LAST_SHIFT = dy
     return out
 
-def render(layers, bg_path, out_path, preview=None, darken=dark_layer, dur=DUR, shimmer=True, animate=True):
+def render(layers, bg_path, out_path, preview=None, darken=dark_layer, dur=DUR, shimmer=True, animate=True, sparkles=()):
     """layers: list of (RGBA full-frame, gold mask L, appear_time). preview: frame index → write PNG over still bg."""
     lay_np = [(np.asarray(L, dtype=np.float32) / 255, np.asarray(G, dtype=np.float32) / 255, t0) for L, G, t0 in layers]
     dark_np = np.asarray(darken, dtype=np.float32) / 255 if darken is not None else np.zeros((H, W, 4), np.float32)
@@ -722,6 +725,8 @@ def render(layers, bg_path, out_path, preview=None, darken=dark_layer, dur=DUR, 
                 add = (band * gm_all * 0.75)[..., None]
                 acc = acc.copy()
                 acc[..., :3] = acc[..., :3] + (1 - acc[..., :3]) * add
+        if sparkles:
+            acc = apply_sparkles(acc, t, sparkles)
         return (acc * 255).clip(0, 255).astype(np.uint8)
     if preview is not None:
         bg = Image.open(bg_path).convert("RGBA").resize((W, H))
@@ -775,9 +780,9 @@ def star_glint(size):
     yy, xx = np.mgrid[-s:s + 1, -s:s + 1].astype(np.float32)
     r = np.sqrt(xx ** 2 + yy ** 2) + 1e-3
     core = np.exp(-(r / (s * 0.08)) ** 2)
-    rays = np.exp(-(np.abs(yy) / (s * 0.025)) ** 2) * np.clip(1 - np.abs(xx) / s, 0, 1) ** 2 \
-         + np.exp(-(np.abs(xx) / (s * 0.025)) ** 2) * np.clip(1 - np.abs(yy) / s, 0, 1) ** 2
-    halo = np.exp(-(r / (s * 0.35)) ** 2) * 0.35
+    rays = np.exp(-(np.abs(yy) / (s * 0.034)) ** 2) * np.clip(1 - np.abs(xx) / s, 0, 1) ** 1.6 \
+         + np.exp(-(np.abs(xx) / (s * 0.034)) ** 2) * np.clip(1 - np.abs(yy) / s, 0, 1) ** 1.6
+    halo = np.exp(-(r / (s * 0.3)) ** 2) * 0.5
     a = np.clip(core + rays + halo, 0, 1)
     rgb = np.stack([np.full_like(a, 255), 236 + 19 * core, 200 + 55 * core], -1)
     return Image.fromarray(np.dstack([rgb, a * 255]).clip(0, 255).astype(np.uint8), "RGBA")
@@ -868,3 +873,57 @@ def deluxe_title(txt, size, face="gold_chrome", rim=0, rim_style="gold", depth=8
 def select_label(size=64):
     """「選べる」 in the pattern-D style: chiselled gold Zen Old Mincho (no sparkle dots)."""
     return facet_text("選べる", FZEN, size, "gold", spacing=10, sparkle=False, glow=12, glow_k=0.7)
+
+
+# ================================================================ twinkling stars
+_STAR_CACHE = {}
+
+def _star_np(size):
+    if size not in _STAR_CACHE:
+        _STAR_CACHE[size] = np.asarray(star_glint(size), np.float32) / 255
+    return _STAR_CACHE[size]
+
+def title_sparkles(box, start=0.9):
+    """Twinkle points around a title bounding box (x0, y0, x1, y1): letter corners and edges.
+    Each: (x, y, size, period_s, phase, start_s)."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    pts = [(0.02, 0.06, 70, 2.2, 0.00), (0.99, 0.10, 64, 2.6, 0.45), (0.37, -0.02, 48, 1.9, 0.70),
+           (0.63, 0.98, 46, 2.4, 0.20), (0.86, 1.00, 56, 2.0, 0.85), (0.15, 1.00, 44, 2.8, 0.55),
+           (0.52, 0.03, 40, 1.7, 0.30), (0.27, 0.10, 36, 2.3, 0.10), (0.76, 0.05, 42, 2.1, 0.60),
+           (0.44, 0.97, 34, 2.5, 0.95)]
+    return [(x0 + fx * w, y0 + fy * h, sz, per, ph, start) for fx, fy, sz, per, ph in pts]
+
+def apply_sparkles(acc, t, sparkles):
+    """Over-composite twinkling 4-point stars (pulse in size and brightness) onto a float RGBA frame."""
+    acc = acc.copy()
+    for x, y, sz, per, ph, start in sparkles:
+        if t < start:
+            continue
+        u = ((t - start) / per + ph) % 1.0
+        k = max(0.0, math.sin(u * 2 * math.pi)) ** 1.3        # on for half the cycle, smooth
+        k *= min(1.0, (t - start) / 0.4)
+        if k < 0.03:
+            continue
+        s = max(6, int(sz * (0.55 + 0.45 * k)))
+        st = _star_np(s)
+        sh, sw = st.shape[:2]
+        xa, ya = int(x - sw / 2), int(y - sh / 2)
+        xb, yb = max(0, xa), max(0, ya)
+        xe, ye = min(W, xa + sw), min(H, ya + sh)
+        if xe <= xb or ye <= yb:
+            continue
+        src = st[yb - ya:ye - ya, xb - xa:xe - xa]
+        a = src[..., 3:4] * k
+        dst = acc[yb:ye, xb:xe]
+        da = a + dst[..., 3:4] * (1 - a)
+        acc[yb:ye, xb:xe, :3] = (src[..., :3] * a + dst[..., :3] * dst[..., 3:4] * (1 - a)) / np.maximum(da, 1e-6)
+        acc[yb:ye, xb:xe, 3:4] = da
+    return acc
+
+def glyph_box(img, x_center, y_center, thresh=200):
+    """Frame-space bbox of the solid glyph pixels of an image placed centred at (x_center, y_center)."""
+    a = np.asarray(img)[..., 3] > thresh
+    ys, xs = np.where(a)
+    ox, oy = int(x_center - img.width / 2), int(y_center - img.height / 2)
+    return (ox + xs.min(), oy + ys.min(), ox + xs.max(), oy + ys.max())

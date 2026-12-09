@@ -8,6 +8,7 @@ usage:
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from loxfx import *
+import loxfx
 
 PLANS = [  # (分, 料金, 指名, バッジ)
     ("60", "1,000", "パネル指名無し", None),
@@ -17,7 +18,8 @@ PLANS = [  # (分, 料金, 指名, バッジ)
 LINE_HEAD = "LINE初回優先受付窓口"
 LINE_REST = "から事前にご予約いただくと"
 LINE_TAIL = "スムーズなご案内が可能です"
-TITLE_G1 = dict(face="gold_chrome", rim=0, depth=9, spacing=4, glints=[(0.02, 0.08, 46), (0.985, 0.1, 38)])
+TITLE_G1 = dict(face="gold_chrome", rim=0, depth=9, spacing=4)   # glints are animated (title_sparkles)
+TITLE_BOX = None
 TITLE_FN = None   # set to a callable returning (RGBA, mask) to swap the B title
 LINE_ID = "初回優先LINE@675puvrr"
 DRINK = "60分間 缶＆ソフトドリンク、鏡月飲み放題"
@@ -143,6 +145,8 @@ def build_B():
     header_select(L, G, 445, 60, style="gold")
     t, m = TITLE_FN() if TITLE_FN else deluxe_title("初回料金プラン", 128, **TITLE_G1)
     put(L, G, t, W / 2, 560, m)
+    global TITLE_BOX
+    TITLE_BOX = glyph_box(t, W / 2, 560)
     layers.append((L, G, 0.15))
     bw, bh, gap = 316, 480, 18
     x0 = W / 2 - (3 * bw + 2 * gap) / 2
@@ -262,6 +266,7 @@ def build_D():
     layers.append((L, G, 1.2))
     return layers
 
+SPARKLE = {"B"}    # twinkling stars around the title
 BALANCED = {"B"}   # centred between the logo and "#ミナミの中心地"
 BUILDERS = {"A": build_A, "B": build_B, "C": build_C, "D": build_D}
 NAMES = {"A": "gold_filigree", "B": "red_boxes", "C": "gold_brush", "D": "ruby_crystal"}
@@ -277,10 +282,15 @@ if __name__ == "__main__":
         layers = BUILDERS[k]()
         if k in BALANCED:
             layers = balance_layers(layers)
+        sparkles = ()
+        if k in SPARKLE and TITLE_BOX:
+            dy = loxfx.LAST_SHIFT if k in BALANCED else 0
+            x0, y0, x1, y1 = TITLE_BOX
+            sparkles = title_sparkles((x0, y0 + dy, x1, y1 + dy))
         name = f"lox_first_price_{k}_{NAMES[k]}"
         if prev:
-            render(layers, bg, f"{outdir}/{name}.png", preview=100)
+            render(layers, bg, f"{outdir}/{name}.png", preview=100, sparkles=sparkles)
         elif still:   # 静止画版: last frame of the background, no shimmer
-            render(layers, bg, f"{outdir}/{name}_still.png", preview=int(DUR * FPS) - 1, shimmer=False)
+            render(layers, bg, f"{outdir}/{name}_still.png", preview=int(DUR * FPS) - 1, shimmer=False, sparkles=sparkles)
         else:
-            render(layers, bg, f"{outdir}/{name}.mp4")
+            render(layers, bg, f"{outdir}/{name}.mp4", sparkles=sparkles)
