@@ -446,8 +446,8 @@ def ribbon(text_img, rw, rh):
 # --- Plan cards
 plans = [
     ("60", "1,000", "パネル指名無し", None),
-    ("60", "3,000", "パネル指名2人", None),
-    ("120", "10,000", "パネル指名3人", "飲み直し確定"),
+    ("60", "3,000", "パネル指名3人", None),
+    ("60＋60", "10,000", "パネル指名3人", "延長確約"),
 ]
 cw = 950
 cards = [(743, 146), (909, 146), (1093, 182)]
@@ -458,8 +458,9 @@ for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
     put(Lc, Gc, pl, W / 2, cy, pm)
     left = W / 2 - cw / 2
     # duration medallion
-    medx = left + 100
-    D = 124
+    split = "＋" in num  # e.g. 60分＋60分: stacked in a larger medallion
+    medx = left + (92 if split else 100)
+    D = 146 if split else 124
     med = Image.new("L", (D * SS, D * SS), 0); d = ImageDraw.Draw(med)
     d.ellipse((4 * SS, 4 * SS, (D - 4) * SS, (D - 4) * SS), outline=255, width=int(3 * SS))
     d.ellipse((12 * SS, 12 * SS, (D - 12) * SS, (D - 12) * SS), outline=255, width=int(1.3 * SS))
@@ -469,10 +470,18 @@ for i, ((num, price, sub, badge), (cy, ch)) in enumerate(zip(plans, cards)):
     disc = Image.new("RGBA", (D, D), (150, 22, 14, 255) if accent else (88, 40, 10, 255)); disc.putalpha(dd.point(lambda v: int(v * 0.92)))
     disc = Image.alpha_composite(disc, metal_layer(med, 4))
     put(Lc, Gc, disc, medx, cy)
-    t, m = fancy_text(num, font(F800, 56 if len(num) < 3 else 46), style="white", stroke=4, glow=0)
-    put(Lc, Gc, t, medx, cy - 14)
-    t, m = fancy_text("分", font(F800, 30), style="cream", stroke=3, glow=0)
-    put(Lc, Gc, t, medx, cy + 30)
+    if split:
+        a_, b_ = num.split("＋")
+        for txt, dy in ((a_ + "分", -34), (b_ + "分", 34)):
+            t, m = fancy_text(txt, font(F800, 36), style="white", stroke=3, glow=0)
+            put(Lc, Gc, t, medx, cy + dy)
+        t, m = fancy_text("＋", font(F800, 30), style="cream", stroke=3, glow=0)
+        put(Lc, Gc, t, medx, cy)
+    else:
+        t, m = fancy_text(num, font(F800, 56 if len(num) < 3 else 46), style="white", stroke=4, glow=0)
+        put(Lc, Gc, t, medx, cy - 14)
+        t, m = fancy_text("分", font(F800, 30), style="cream", stroke=3, glow=0)
+        put(Lc, Gc, t, medx, cy + 30)
     # price: number + 円 baseline aligned
     pfont = font(F800, 108 if len(price) < 6 else 94)
     nt, nm, npd = ftext(price, pfont, style="gold", stroke=7, glow=16)

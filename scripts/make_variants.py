@@ -12,8 +12,8 @@ import loxfx
 
 PLANS = [  # (分, 料金, 指名, バッジ)
     ("60", "1,000", "パネル指名無し", None),
-    ("60", "3,000", "パネル指名2人", None),
-    ("120", "10,000", "パネル指名3人", "飲み直し確定"),
+    ("60", "3,000", "パネル指名3人", None),
+    ("60＋60", "10,000", "パネル指名3人", "延長確約"),
 ]
 LINE_HEAD = "LINE初回優先受付窓口"
 LINE_REST = "から事前にご予約いただくと"
@@ -117,7 +117,7 @@ def build_A():
         line_banner(L, G, label, 40, cy - 112, width=960)
         price(L, G, W / 2 - (40 if badge else 0), cy + 50, pr, 150 if len(pr) < 6 else 136, kind="ornate", yen_size=80, anchor="center")
         if badge:
-            t, m = red_strong("飲み直し", 42); put(L, G, t, 935, cy - 20)
+            t, m = red_strong("延長確約", 42); put(L, G, t, 935, cy - 20)
             t, m = red_strong("確定", 42); put(L, G, t, 935, cy + 30)
         layers.append((L, G, 0.45 + i * 0.25))
     L, G = new_layer()
@@ -156,7 +156,8 @@ def build_B():
         cx = x0 + bw / 2 + i * (bw + gap)
         box, bm = red_box(bw, bh, header_h=96, alpha=12, ornate=True, edge_alpha=130)
         put(L, G, box, cx, top + bh / 2, bm)
-        t, m = lux_text(f"{mn}分", 62)
+        lab = "＋".join(x + "分" for x in mn.split("＋"))
+        t, m = lux_text(lab, 62 if len(lab) < 4 else 44)
         put(L, G, t, cx, top + 50, m)
         t, _ = fancy_text("FIRST VISIT", font(FCIN, 22), style="cream", stroke=0, glow=0, spacing=4)
         put(L, G, t, cx, top + 136)
@@ -212,7 +213,7 @@ def build_C():
         put(L, G, metal_layer(rule.resize((980, 6), Image.LANCZOS), 3), W / 2, cy + 62)
         layers.append((L, G, 0.45 + i * 0.25))
     L, G = new_layer()
-    t, _ = red_strong("120分は飲み直し確定", 64)
+    t, _ = red_strong("60分＋60分は延長確約", 64)
     put(L, G, t, W / 2, 1205)
     layers.append((L, G, 1.0))
     L, G = new_layer()
